@@ -5,9 +5,10 @@ Use this checklist when creating your Play Console listing for **Hills Riding** 
 ## Before you upload
 
 1. Host **Privacy Policy** and **Terms** on a public HTTPS URL (required by Google Play).
-   - Bundled copies ship in the app at `legal/privacy-policy.html` and `legal/terms-of-service.html`.
-   - After `npm run build`, copy `dist/legal/` to GitHub Pages, your website, or Firebase Hosting.
-   - Paste the public Privacy Policy URL into Play Console → App content → Privacy policy.
+   - **Live Privacy Policy (GitHub Pages):** https://tutorialspointexamples.github.io/HillsRiding/privacy-policy.html
+   - **Terms:** https://tutorialspointexamples.github.io/HillsRiding/terms-of-service.html
+   - Source files: `docs/privacy-policy.html`, `docs/terms-of-service.html` (also mirrored in `public/legal/`).
+   - Paste the Privacy Policy URL into Play Console → App content → Privacy policy.
 2. Replace `hillsriding.game@gmail.com` in legal pages / `src/data/appInfo.ts` with your real support email.
 3. Create a **release keystore** (once) and keep it safe — losing it means you cannot update the app.
 4. Build a signed **Android App Bundle (`.aab`)**, not only a debug APK.

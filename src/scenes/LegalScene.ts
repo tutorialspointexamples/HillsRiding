@@ -5,6 +5,7 @@ import {
   APP_PACKAGE,
   APP_VERSION,
   PRIVACY_PATH,
+  PRIVACY_POLICY_URL,
   SUPPORT_EMAIL,
   TERMS_PATH,
 } from '../data/appInfo';
@@ -18,7 +19,7 @@ const PRIVACY_TEXT = [
   'You can reset your advertising ID in Android settings. Uninstalling the App removes local saves on that device.',
   'Not directed primarily at children under 13. Parents should supervise younger players.',
   `Contact: ${SUPPORT_EMAIL}`,
-  'Full policy (also for Play Store): open Privacy Policy page from this screen or host /legal/privacy-policy.html online.',
+  'Full policy: open Privacy Policy from this screen, or visit the public Play Store URL listed in About.',
 ].join('\n\n');
 
 const TERMS_TEXT = [
@@ -37,6 +38,7 @@ const ABOUT_TEXT = [
   'Physics hill-climb racing for Android.',
   'Ads: Google AdMob',
   `Support: ${SUPPORT_EMAIL}`,
+  `Privacy (Play Store): ${PRIVACY_POLICY_URL}`,
   'Thank you for playing!',
 ].join('\n\n');
 

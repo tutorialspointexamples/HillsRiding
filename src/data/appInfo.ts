@@ -13,3 +13,9 @@ export const SUPPORT_EMAIL = 'hillsriding.game@gmail.com';
 /** In-app / bundled legal page paths (served from /legal after build). */
 export const PRIVACY_PATH = '/legal/privacy-policy.html';
 export const TERMS_PATH = '/legal/terms-of-service.html';
+
+/** Public HTTPS URL for Google Play Console (GitHub Pages). */
+export const PRIVACY_POLICY_URL =
+  'https://tutorialspointexamples.github.io/HillsRiding/privacy-policy.html';
+export const TERMS_URL =
+  'https://tutorialspointexamples.github.io/HillsRiding/terms-of-service.html';
