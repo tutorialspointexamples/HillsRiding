@@ -1,0 +1,53 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependencies
+node_modules
+
+# Build
+dist
+dist-ssr
+*.local
+HillsRiding-debug.apk
+*.apk
+*.aab
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.swp
+Thumbs.db
+
+# Env / secrets
+.env
+.env.*
+*.keystore
+*.jks
+keystore.properties
+
+# Android
+android/app/build
+android/.gradle
+android/build
+android/local.properties
+android/captures
+android/*.apk
+android/*.aab
+android/app/release
+android/.cxx
+.gradle/
+.kotlin/
+
+# Capacitor
+.capacitor
+android/app/src/main/assets/public
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+
+# OS / misc
+*.iml
+.DS_Store

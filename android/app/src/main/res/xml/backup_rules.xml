@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Local game saves may be backed up with device backup. -->
+    <include domain="sharedpref" path="." />
+    <include domain="root" path="." />
+</full-backup-content>
