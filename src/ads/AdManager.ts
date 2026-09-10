@@ -17,9 +17,14 @@ import {
   BannerAdSize,
   InterstitialAdPluginEvents,
 } from '@capacitor-community/admob';
-import { BANNER_CLEARANCE_PX } from '../ui/layout';
+import {
+  BANNER_CLEARANCE_PX,
+  getSystemInsetsScreen,
+  setNativeBannerHeight,
+} from '../ui/layout';
+import { ADMOB_APP_ID as APP_INFO_ADMOB_ID } from '../data/appInfo';
 
-export const ADMOB_APP_ID = 'ca-app-pub-5172543149836113~7272066455';
+export const ADMOB_APP_ID = APP_INFO_ADMOB_ID;
 
 export const AD_UNITS = [
   'ca-app-pub-5172543149836113/6422019215',
@@ -73,6 +78,8 @@ let admobReady = false;
 let admobInitFailed = false;
 let currentBannerUnit: string | null = null;
 let fullscreenOpen = false;
+/** Pause native banners/interstitials while the app is backgrounded (bitmap vitals). */
+let adsBackgrounded = false;
 let bannerBusy = false;
 let bannerFailUntil = 0;
 let bannerChain: Promise<void> = Promise.resolve();
@@ -114,6 +121,13 @@ async function ensureAdMob(): Promise<boolean> {
 function bindListeners(): void {
   if (listenersBound) return;
   listenersBound = true;
+  void AdMob.addListener(BannerAdPluginEvents.SizeChanged, (size) => {
+    // Ignore the zero report emitted while a banner is being swapped, otherwise
+    // the playfield resizes twice on every rotation.
+    const h = Number(size?.height ?? 0);
+    if (h <= 0) return;
+    setNativeBannerHeight(h + getSystemInsetsScreen().bottom);
+  });
   void AdMob.addListener(BannerAdPluginEvents.FailedToLoad, (err) => {
     console.warn('[AdMob] banner failed', err);
     bannerFailUntil = Date.now() + BANNER_FAIL_BACKOFF_MS;
@@ -121,7 +135,7 @@ function bindListeners(): void {
     if (bannerRetryTimer) clearTimeout(bannerRetryTimer);
     bannerRetryTimer = setTimeout(() => {
       bannerRetryTimer = null;
-      if (!fullscreenOpen && !bannerBusy) {
+      if (!fullscreenOpen && !bannerBusy && !adsBackgrounded) {
         void showBottomBanner(true);
       }
     }, BANNER_FAIL_BACKOFF_MS);
@@ -143,7 +157,7 @@ async function clearNativeBanner(): Promise<void> {
 }
 
 async function showBottomBanner(forceNew = false): Promise<void> {
-  if (!isNative || fullscreenOpen || admobInitFailed) return;
+  if (!isNative || fullscreenOpen || admobInitFailed || adsBackgrounded) return;
   if (Date.now() < bannerFailUntil) return;
 
   return enqueueBannerOp(async () => {
@@ -156,12 +170,13 @@ async function showBottomBanner(forceNew = false): Promise<void> {
         : (currentBannerUnit ?? pickUnit());
       currentBannerUnit = adId;
       await clearNativeBanner();
+      const sys = getSystemInsetsScreen();
       await withTimeout(
         AdMob.showBanner({
           adId,
           adSize: BannerAdSize.ADAPTIVE_BANNER,
           position: BannerAdPosition.BOTTOM_CENTER,
-          margin: 0,
+          margin: Math.round(sys.bottom),
           isTesting: false,
         }),
         ADMOB_OP_TIMEOUT_MS,
@@ -256,104 +271,128 @@ function pushAd(): void {
   }
 }
 
-function makeIns(slot: string, height: number): HTMLElement {
+/**
+ * Fixed-size horizontal banner only.
+ * Do NOT use data-ad-format=auto / full-width-responsive — that expands into
+ * a huge black block covering the game in desktop browsers.
+ */
+function makeFixedBannerIns(slot: string, w: number, h: number): HTMLElement {
   const ins = document.createElement('ins');
   ins.className = 'adsbygoogle';
   Object.assign(ins.style, {
-    display: 'block',
-    width: '100%',
-    height: `${height}px`,
+    display: 'inline-block',
+    width: `${w}px`,
+    height: `${h}px`,
+    maxWidth: '100%',
+    maxHeight: `${h}px`,
+    overflow: 'hidden',
+    verticalAlign: 'middle',
   });
   ins.setAttribute('data-ad-client', ADSENSE_CLIENT);
   ins.setAttribute('data-ad-slot', slot);
-  ins.setAttribute('data-ad-format', 'auto');
-  ins.setAttribute('data-full-width-responsive', 'true');
+  // Explicit size — no "auto" / full-width-responsive
   return ins;
 }
 
+function clampWebAdsInBanner(root: HTMLElement): void {
+  // Keep any injected iframes inside the fixed banner strip
+  const lock = (el: HTMLElement) => {
+    el.style.maxHeight = `${BANNER_CLEARANCE_PX}px`;
+    el.style.maxWidth = '100%';
+    el.style.overflow = 'hidden';
+  };
+  lock(root);
+  root.querySelectorAll('iframe, ins, div').forEach((n) => {
+    lock(n as HTMLElement);
+  });
+}
+
 function webShowBanner(): void {
+  // AdSense must never run inside the native WebView: its anchor/auto frames
+  // attach themselves to the top of the viewport and cover the game.
+  if (isNative) return;
   try {
+    purgeTopOverlays();
+    fullscreenOpen = false;
+
     loadAdsenseScript();
     if (webBannerEl) webBannerEl.remove();
     webBannerEl = document.createElement('div');
+    webBannerEl.id = 'hr-web-banner';
+    const sys = getSystemInsetsScreen();
     Object.assign(webBannerEl.style, {
       position: 'fixed',
-      bottom: '0',
-      left: '0',
-      width: '100%',
+      bottom: `${sys.bottom}px`,
+      left: `${sys.left}px`,
+      right: `${sys.right}px`,
+      width: 'auto',
       height: `${BANNER_CLEARANCE_PX}px`,
+      maxHeight: `${BANNER_CLEARANCE_PX}px`,
       zIndex: '9000',
-      background: '#000',
+      background: '#0d1a12',
       overflow: 'hidden',
+      contain: 'strict',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
       touchAction: 'auto',
+      pointerEvents: 'auto',
+      boxSizing: 'border-box',
+      borderTop: '1px solid #1f3328',
     });
+
+    // Pick a standard banner size that fits the strip (never taller than clearance)
     const slot = ADSENSE_SLOTS[Math.floor(Math.random() * ADSENSE_SLOTS.length)];
-    webBannerEl.appendChild(makeIns(slot, BANNER_CLEARANCE_PX));
+    const adH = Math.min(90, BANNER_CLEARANCE_PX - 2);
+    const adW = Math.min(728, Math.max(320, window.innerWidth - 16));
+    const ins = makeFixedBannerIns(slot, adW, adH);
+    webBannerEl.appendChild(ins);
     document.body.appendChild(webBannerEl);
     pushAd();
+    clampWebAdsInBanner(webBannerEl);
+
+    // Re-clamp if AdSense injects oversized nodes
+    const mo = new MutationObserver(() => {
+      if (webBannerEl) clampWebAdsInBanner(webBannerEl);
+    });
+    mo.observe(webBannerEl, { childList: true, subtree: true });
+    window.setTimeout(() => mo.disconnect(), 8000);
+    window.dispatchEvent(new Event('resize'));
   } catch (e) {
     console.warn('[Ads] web banner', e);
   }
 }
 
-async function showScreenAdNative(): Promise<void> {
-  // Fire-and-forget: never block the overlay UI.
-  void enqueueBannerOp(async () => {
-    if (!fullscreenOpen) return;
-    bannerBusy = true;
-    try {
-      if (!(await ensureAdMob())) return;
+/**
+ * Delete anything that is not ours and is glued to the top of the viewport.
+ * AdSense anchor frames and stale overlays land there and cover the HUD.
+ */
+export function purgeTopOverlays(): void {
+  if (typeof document === 'undefined') return;
+  document.getElementById('hr-fullscreen-ad')?.remove();
+  const keep = new Set(['hr-web-banner', 'game-container', 'orient-overlay']);
+  for (const node of Array.from(document.body.children)) {
+    const el = node as HTMLElement;
+    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
+    if (keep.has(el.id)) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
+    const box = el.getBoundingClientRect();
+    const wide = box.width > window.innerWidth * 0.5;
+    const atTop = box.top <= 4 && box.bottom > 8;
+    if (wide && atTop) el.remove();
+  }
+}
 
-      // Prefer a real interstitial if the unit supports it
-      const interstitialId = pickUnit();
-      try {
-        await withTimeout(
-          AdMob.prepareInterstitial({ adId: interstitialId, isTesting: false }),
-          ADMOB_OP_TIMEOUT_MS,
-          'prepareInterstitial',
-        );
-        await withTimeout(
-          AdMob.showInterstitial(),
-          ADMOB_OP_TIMEOUT_MS,
-          'showInterstitial',
-        );
-        return;
-      } catch {
-        /* unit may be banner-only — fall through */
-      }
+let topGuardBound = false;
 
-      // Visible large banner in the middle (close button stays at TOP in HTML)
-      await clearNativeBanner();
-      const adId = pickUnit(interstitialId);
-      try {
-        await withTimeout(
-          AdMob.showBanner({
-            adId,
-            adSize: BannerAdSize.MEDIUM_RECTANGLE,
-            position: BannerAdPosition.CENTER,
-            margin: 0,
-            isTesting: false,
-          }),
-          ADMOB_OP_TIMEOUT_MS,
-          'screenBanner',
-        );
-      } catch {
-        await withTimeout(
-          AdMob.showBanner({
-            adId: pickUnit(),
-            adSize: BannerAdSize.LARGE_BANNER,
-            position: BannerAdPosition.CENTER,
-            margin: 0,
-            isTesting: false,
-          }),
-          ADMOB_OP_TIMEOUT_MS,
-          'screenBannerLarge',
-        );
-      }
-    } finally {
-      bannerBusy = false;
-    }
-  });
+function bindTopOverlayGuard(): void {
+  if (topGuardBound || typeof document === 'undefined') return;
+  topGuardBound = true;
+  purgeTopOverlays();
+  const observer = new MutationObserver(() => purgeTopOverlays());
+  observer.observe(document.body, { childList: true });
+  window.addEventListener('resize', purgeTopOverlays);
 }
 
 /* ─── Full-screen overlay ──────────────────────────────────────────────── */
@@ -374,125 +413,21 @@ function clearFullscreenTimers(): void {
 }
 
 /**
- * Full-screen ad every 2 minutes.
- * - Close / countdown fixed at TOP (never hidden by banner or bottom ads)
- * - Native interstitial or large center ad loads in the background
+ * Ad break every 2 minutes — native interstitial only.
+ *
+ * No HTML overlay is ever created: any DOM layer we own can survive a failed
+ * ad load and end up covering the HUD. The interstitial is a native window, so
+ * the game surface stays untouched underneath it.
  */
 function showFullscreenAd(): void {
-  if (fullscreenOpen) return;
-  document.getElementById('hr-fullscreen-ad')?.remove();
+  if (fullscreenOpen || adsBackgrounded) return;
+  purgeTopOverlays();
+  if (!isNative) return;
 
   fullscreenOpen = true;
   clearFullscreenTimers();
 
   const pausedKeys = pauseGameSafely();
-
-  // Hide bottom web banner during break
-  if (!isNative && webBannerEl) {
-    webBannerEl.style.visibility = 'hidden';
-  }
-
-  const overlay = document.createElement('div');
-  overlay.id = 'hr-fullscreen-ad';
-  Object.assign(overlay.style, {
-    position: 'fixed',
-    inset: '0',
-    background: 'rgba(0,0,0,0.88)',
-    zIndex: '100000',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    touchAction: 'auto',
-    pointerEvents: 'auto',
-  });
-
-  // ── TOP bar: countdown + close (always visible, above everything in HTML)
-  const topBar = document.createElement('div');
-  Object.assign(topBar.style, {
-    flex: '0 0 auto',
-    display: 'flex',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '14px 18px',
-    paddingTop: 'max(14px, env(safe-area-inset-top))',
-    background: 'rgba(0,0,0,0.92)',
-    borderBottom: '1px solid #333',
-    zIndex: '100002',
-    pointerEvents: 'auto',
-  });
-
-  const label = document.createElement('div');
-  Object.assign(label.style, {
-    color: '#ffe066',
-    fontFamily: 'Arial Black, Arial',
-    fontSize: '16px',
-    userSelect: 'none',
-  });
-  label.textContent = 'Advertisement';
-
-  const countdown = document.createElement('div');
-  Object.assign(countdown.style, {
-    color: '#ffffff',
-    fontFamily: 'Arial Black, Arial',
-    fontSize: '16px',
-    userSelect: 'none',
-    minWidth: '120px',
-    textAlign: 'right',
-  });
-  countdown.textContent = `Close in ${FORCED_VIEW_SEC}s`;
-
-  topBar.appendChild(label);
-  topBar.appendChild(countdown);
-  overlay.appendChild(topBar);
-
-  // ── Middle: transparent hole so native center ad can show through
-  const middle = document.createElement('div');
-  Object.assign(middle.style, {
-    flex: '1 1 auto',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Allow taps through to native ad where needed; top bar keeps close
-    pointerEvents: isNative ? 'none' : 'auto',
-  });
-
-  if (!isNative) {
-    middle.style.pointerEvents = 'auto';
-    try {
-      loadAdsenseScript();
-      const slot = ADSENSE_SLOTS[Math.floor(Math.random() * ADSENSE_SLOTS.length)];
-      const wrap = document.createElement('div');
-      Object.assign(wrap.style, {
-        width: 'min(480px, 92vw)',
-        background: '#111',
-        borderRadius: '8px',
-        overflow: 'hidden',
-        pointerEvents: 'auto',
-      });
-      const ins = makeIns(slot, 280);
-      ins.style.width = '100%';
-      wrap.appendChild(ins);
-      middle.appendChild(wrap);
-      pushAd();
-    } catch {
-      middle.textContent = 'Ad';
-      middle.style.color = '#888';
-    }
-  }
-  overlay.appendChild(middle);
-
-  // Bottom pad covers old bottom-banner zone
-  const bottomPad = document.createElement('div');
-  Object.assign(bottomPad.style, {
-    flex: '0 0 auto',
-    height: `${BANNER_CLEARANCE_PX}px`,
-    background: 'rgba(0,0,0,0.92)',
-    pointerEvents: 'none',
-  });
-  overlay.appendChild(bottomPad);
-
-  document.body.appendChild(overlay);
 
   let closed = false;
   const finish = () => {
@@ -503,96 +438,48 @@ function showFullscreenAd(): void {
       void interstitialDismissHandle.remove();
       interstitialDismissHandle = null;
     }
-    try {
-      overlay.remove();
-    } catch {
-      /* ignore */
-    }
     fullscreenOpen = false;
     resumeGameSafely(pausedKeys);
-    if (isNative) {
-      void enqueueBannerOp(async () => {
-        await clearNativeBanner();
-        bannerBusy = false;
-        // showBottomBanner checks fullscreenOpen — already false
-        void showBottomBanner(true);
-      });
-    } else if (webBannerEl) {
-      webBannerEl.style.visibility = 'visible';
-    }
-  };
-
-  const showCloseButton = () => {
-    countdown.textContent = '';
-    if (topBar.querySelector('button')) return;
-    const btn = document.createElement('button');
-    Object.assign(btn.style, {
-      padding: '10px 22px',
-      fontSize: '16px',
-      fontFamily: 'Arial Black, Arial',
-      background: '#f0e6c8',
-      color: '#1a2a1a',
-      border: 'none',
-      borderRadius: '8px',
-      cursor: 'pointer',
-      touchAction: 'auto',
-      pointerEvents: 'auto',
-      boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
+    purgeTopOverlays();
+    void enqueueBannerOp(async () => {
+      await clearNativeBanner();
+      bannerBusy = false;
+      // showBottomBanner checks fullscreenOpen — already false
+      void showBottomBanner(true);
     });
-    btn.type = 'button';
-    btn.textContent = '✕  CLOSE';
-    const onClose = (e: Event) => {
-      e.preventDefault();
-      e.stopPropagation();
-      finish();
-    };
-    btn.addEventListener('click', onClose);
-    btn.addEventListener('touchend', onClose, { passive: false });
-    // Replace countdown with close on the right
-    topBar.removeChild(countdown);
-    topBar.appendChild(btn);
   };
 
   fullscreenSafety = setTimeout(finish, FULLSCREEN_MAX_SEC * 1000);
 
-  let rem = FORCED_VIEW_SEC;
-  fullscreenTick = setInterval(() => {
-    rem -= 1;
-    if (rem <= 0) {
-      if (fullscreenTick) {
-        clearInterval(fullscreenTick);
-        fullscreenTick = null;
+  void (async () => {
+    try {
+      if (!(await ensureAdMob())) {
+        finish();
+        return;
       }
-      showCloseButton();
-    } else {
-      countdown.textContent = `Close in ${rem}s`;
+      interstitialDismissHandle = await AdMob.addListener(
+        InterstitialAdPluginEvents.Dismissed,
+        () => {
+          finish();
+        },
+      );
+      await withTimeout(
+        AdMob.prepareInterstitial({ adId: pickUnit(), isTesting: false }),
+        ADMOB_OP_TIMEOUT_MS,
+        'prepareInterstitial',
+      );
+      await withTimeout(AdMob.showInterstitial(), ADMOB_OP_TIMEOUT_MS, 'showInterstitial');
+    } catch {
+      finish();
     }
-  }, 1000);
-
-  // Load real native screen ad without blocking UI
-  if (isNative) {
-    void (async () => {
-      try {
-        if (await ensureAdMob()) {
-          interstitialDismissHandle = await AdMob.addListener(
-            InterstitialAdPluginEvents.Dismissed,
-            () => {
-              finish();
-            },
-          );
-        }
-      } catch {
-        /* ignore */
-      }
-      showScreenAdNative();
-    })();
-  }
+  })();
 }
 
 /* ─── Public API ───────────────────────────────────────────────────────── */
 
 export async function initBanner(): Promise<void> {
   try {
+    bindTopOverlayGuard();
     if (isNative) {
       await ensureAdMob();
       void showBottomBanner(true);
@@ -612,12 +499,14 @@ export async function initBanner(): Promise<void> {
 }
 
 export function startInterstitialLoop(): void {
+  // Full-screen ad breaks only on native (AdMob).
+  // In browser they produce a giant black overlay + broken AdSense fills.
+  if (!isNative) return;
   if (interstitialTimer) return;
 
   const schedule = () => {
     interstitialTimer = setTimeout(() => {
       try {
-        // Never await here — showFullscreenAd is sync + self-contained
         showFullscreenAd();
       } catch (e) {
         console.warn('[Ads] fullscreen', e);
@@ -648,7 +537,32 @@ export function stopInterstitialLoop(): void {
 }
 
 export function rotateBanner(): void {
-  if (fullscreenOpen || bannerBusy) return;
+  if (fullscreenOpen || bannerBusy || adsBackgrounded) return;
   if (isNative) void showBottomBanner(true);
   else webShowBanner();
+}
+
+/** Drop AdMob views when the app is not visible so bitmap memory can fall. */
+export async function setAdsForeground(active: boolean): Promise<void> {
+  adsBackgrounded = !active;
+  purgeTopOverlays();
+  if (!active) {
+    stopInterstitialLoop();
+    if (isNative) await clearNativeBanner();
+    else document.getElementById('hr-web-banner')?.remove();
+    return;
+  }
+  if (isNative) {
+    void showBottomBanner(false);
+    if (!bannerRotateTimer) {
+      bannerRotateTimer = setInterval(() => {
+        if (!fullscreenOpen && !bannerBusy && !adsBackgrounded && Date.now() >= bannerFailUntil) {
+          void showBottomBanner(true);
+        }
+      }, BANNER_ROTATE_MS);
+    }
+  } else {
+    webShowBanner();
+  }
+  startInterstitialLoop();
 }

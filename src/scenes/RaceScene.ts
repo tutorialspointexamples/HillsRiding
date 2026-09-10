@@ -15,14 +15,13 @@ import { VehicleController } from '../physics/VehicleController';
 import { TerrainGenerator } from '../physics/TerrainGenerator';
 import { PedalControls } from '../ui/PedalControls';
 import { HudOverlay } from '../ui/HudOverlay';
+import { mountRaceChrome, type RaceChrome } from '../ui/raceChrome';
 import { drawSkyBackground } from '../ui/SkyBackground';
 import { audioBus } from '../audio/AudioBus';
 import { airTimeBonus, distanceBonusCoins } from '../data/economy';
 import { getDifficulty } from '../data/difficulty';
 import type { DifficultyDef } from '../data/difficulty';
 import { setTerrainGapsEnabled } from '../physics/SurfaceMaterials';
-import { FUEL_CAN_BONUS, clampEquipped } from '../data/supplies';
-
 interface RaceData {
   vehicleId: string;
   stageId: string;
@@ -43,6 +42,7 @@ export class RaceScene extends Phaser.Scene {
   private terrain!: TerrainGenerator;
   private pedals!: PedalControls;
   private hud!: HudOverlay;
+  private chrome: RaceChrome | null = null;
   private stageId = 'green_hills';
   private vehicleId = 'trail_buggy';
   private fuel = 100;
@@ -69,6 +69,8 @@ export class RaceScene extends Phaser.Scene {
   private pauseKeysBound = false;
   private difficulty!: DifficultyDef;
   private stallTimer = 0;
+  private wasAir = false;
+  private headlight!: Phaser.GameObjects.Graphics;
 
   constructor() {
     super('Race');
@@ -96,6 +98,7 @@ export class RaceScene extends Phaser.Scene {
     this.runCoins = 0;
     this.airTime = 0;
     this.flips = 0;
+    this.wasAir = false;
     this.rotAccum = 0;
     this.fuelEmptyTimer = 0;
     this.invertTimer = 0;
@@ -107,17 +110,7 @@ export class RaceScene extends Phaser.Scene {
     this.difficulty = getDifficulty(save.difficulty);
     setTerrainGapsEnabled(this.difficulty.enableGaps);
 
-    const equipped = clampEquipped(
-      save.fuelCans ?? 0,
-      save.fuelCansEquipped ?? 0,
-    );
-    if (equipped > 0) {
-      save.fuelCans = Math.max(0, (save.fuelCans ?? 0) - equipped);
-      save.fuelCansEquipped = clampEquipped(save.fuelCans, equipped);
-      void saveGame(save);
-    }
-    const canBonus = equipped * FUEL_CAN_BONUS;
-    this.fuelMax = stage.fuelStart * this.difficulty.fuelStartMult + canBonus;
+    this.fuelMax = stage.fuelStart * this.difficulty.fuelStartMult;
     this.fuel = this.fuelMax;
     this.crashArmed = false;
 
@@ -156,18 +149,28 @@ export class RaceScene extends Phaser.Scene {
     });
     this.dust.setDepth(18);
 
+    this.headlight = this.add.graphics().setDepth(12);
+
     this.pedals = new PedalControls(this);
     this.hud = new HudOverlay(this);
-    this.hud.onPause = () => this.togglePause();
+    this.chrome?.destroy();
+    this.chrome = mountRaceChrome({
+      onPause: () => this.togglePause(),
+      onQuit: () => this.quitRace(),
+      onMute: () => this.toggleRaceMute(),
+      onResume: () => this.resumeRace(),
+      onRestart: () => this.restartRace(),
+    });
+    this.chrome.setMuted(getSaveSync().muted);
+    this.events.once('shutdown', () => {
+      this.chrome?.destroy();
+      this.chrome = null;
+    });
+    audioBus.startEngine(this.vehicleId);
 
-    if (equipped > 0) {
+    if (!save.tutorialDone) {
       this.hud.setTip(
-        `${this.difficulty.label}: +${canBonus} start fuel from cans`,
-      );
-      this.time.delayedCall(2800, () => this.hud.setTip(''));
-    } else if (!save.tutorialDone) {
-      this.hud.setTip(
-        `${this.difficulty.label}: Earn coins · Buy fuel cans for Cave / Lunar`,
+        `${this.difficulty.label}: Grab fuel cans on the track to keep going`,
       );
       this.time.delayedCall(7000, () => {
         this.hud.setTip('');
@@ -194,7 +197,6 @@ export class RaceScene extends Phaser.Scene {
       this.crashArmed = true;
     });
 
-    audioBus.startEngine();
     if (!this.pauseKeysBound) {
       this.input.keyboard?.on('keydown-ESC', this.onPauseKey, this);
       this.input.keyboard?.on('keydown-P', this.onPauseKey, this);
@@ -262,6 +264,7 @@ export class RaceScene extends Phaser.Scene {
     // Air flips
     if (!this.controller.isGrounded()) {
       this.airTime += deltaSec;
+      this.wasAir = true;
       const ang = this.vehicle.chassis.angle;
       let d = ang - this.lastAngle;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -271,9 +274,27 @@ export class RaceScene extends Phaser.Scene {
         this.flips += 1;
         this.rotAccum -= Math.PI * 2;
         this.runCoins += 40;
+        this.floatLabel(
+          this.vehicle.chassis.position.x,
+          this.vehicle.chassis.position.y - 48,
+          'FLIP',
+        );
       }
       this.lastAngle = ang;
     } else {
+      if (this.wasAir) {
+        const vy = Math.abs(this.vehicle.chassis.velocity.y);
+        if (vy > 3.5) {
+          this.dust.explode(12, this.vehicle.chassis.position.x, this.vehicle.chassis.position.y + 8);
+          this.tweens.add({
+            targets: this.vehicle.visual,
+            scaleY: 0.82,
+            duration: 80,
+            yoyo: true,
+          });
+        }
+      }
+      this.wasAir = false;
       this.lastAngle = this.vehicle.chassis.angle;
       this.rotAccum = 0;
     }
@@ -331,10 +352,62 @@ export class RaceScene extends Phaser.Scene {
     // Distance in meters (world units / 8)
     const distance = Math.max(0, (x - this.startX) / 8);
     this.hud.update(distance, this.runCoins, this.fuel, this.fuelMax);
+    this.updateHeadlight();
     audioBus.updateEngine(this.controller.speed(), canGas ? 1 : 0);
 
-    const look = Phaser.Math.Clamp(this.vehicle.chassis.velocity.x * 6, -20, 180);
-    this.cameras.main.setFollowOffset(-110 - look, 40);
+    const look = Phaser.Math.Clamp(this.vehicle.chassis.velocity.x * 12, -24, 280);
+    this.cameras.main.setFollowOffset(-150 - look, 28);
+  }
+
+  private toggleRaceMute(): void {
+    audioBus.resume();
+    const muted = audioBus.toggleMute();
+    const save = getSaveSync();
+    save.muted = muted;
+    save.musicMuted = muted;
+    if (muted) audioBus.duckEngine(true);
+    else audioBus.duckEngine(false);
+    void saveGame(save);
+    this.hud.setSoundLabel(muted);
+    this.chrome?.setMuted(muted);
+  }
+
+  private updateHeadlight(): void {
+    if (!this.headlight) return;
+    this.headlight.clear();
+    if (this.stageId !== 'cave_run' && this.stageId !== 'lunar_ridge') return;
+    const body = this.vehicle.chassis;
+    const ang = body.angle;
+    const len = 170;
+    const spread = 0.42;
+    const x = body.position.x + Math.cos(ang) * 28;
+    const y = body.position.y + Math.sin(ang) * 28;
+    const x1 = x + Math.cos(ang - spread) * len;
+    const y1 = y + Math.sin(ang - spread) * len;
+    const x2 = x + Math.cos(ang + spread) * len;
+    const y2 = y + Math.sin(ang + spread) * len;
+    this.headlight.fillStyle(0xfff2c0, 0.22);
+    this.headlight.fillTriangle(x, y, x1, y1, x2, y2);
+  }
+
+  private floatLabel(x: number, y: number, text: string): void {
+    const label = this.add
+      .text(x, y, text, {
+        fontFamily: 'Arial Black, Arial',
+        fontSize: '22px',
+        color: '#ffe066',
+        stroke: '#122018',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(40);
+    this.tweens.add({
+      targets: label,
+      y: y - 36,
+      alpha: 0,
+      duration: 520,
+      onComplete: () => label.destroy(),
+    });
   }
 
   private handleCollision(a: MatterJS.BodyType, b: MatterJS.BodyType): void {
@@ -357,12 +430,21 @@ export class RaceScene extends Phaser.Scene {
         if (p.type === 'coin') {
           this.runCoins += 15;
           audioBus.playCoin();
+          this.tweens.add({
+            targets: p.sprite,
+            scale: 1.6,
+            alpha: 0,
+            duration: 160,
+            onComplete: () => p.sprite.destroy(),
+          });
+          this.floatLabel(p.x, p.y - 10, '+15');
         } else {
           this.fuel = Math.min(this.fuelMax, this.fuel + 52);
           audioBus.playFuel();
+          this.floatLabel(p.x, p.y - 10, '+FUEL');
         }
         this.matter.world.remove(p.body);
-        p.sprite.destroy();
+        if (p.type !== 'coin') p.sprite.destroy();
       }
     }
     this.pickups = this.pickups.filter((p) => !p.taken);
@@ -396,8 +478,9 @@ export class RaceScene extends Phaser.Scene {
       .setScale(type === 'coin' ? 1.2 : 1.05);
     this.tweens.add({
       targets: sprite,
-      y: y - 8,
-      duration: 650,
+      y: y - 10,
+      scale: (type === 'coin' ? 1.2 : 1.05) * 1.08,
+      duration: 700,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
@@ -418,70 +501,43 @@ export class RaceScene extends Phaser.Scene {
 
   private togglePause(): void {
     if (this.ended) return;
-    this.paused = !this.paused;
-    if (this.paused) {
-      this.pedals?.clearInputs();
-      this.matter.world.pause();
-      this.showPause();
-    } else {
-      this.pedals?.clearInputs();
-      this.matter.world.resume();
-      this.pauseOverlay?.destroy(true);
-      this.pauseOverlay = null;
-    }
+    if (this.paused) this.resumeRace();
+    else this.pauseRace();
   }
 
-  private showPause(): void {
-    const { width, height } = this.scale;
-    const bg = this.add
-      .rectangle(width / 2, height / 2, width, height, 0x000000, 0.6)
-      .setScrollFactor(0);
-    const title = this.add
-      .text(width / 2, height / 2 - 90, 'PAUSED', {
-        fontFamily: 'Arial Black',
-        fontSize: '42px',
-        color: '#ffffff',
-      })
-      .setOrigin(0.5)
-      .setScrollFactor(0);
-    const resume = this.menuBtn(width / 2, height / 2 - 10, 'RESUME', () =>
-      this.togglePause(),
-    );
-    const restart = this.menuBtn(width / 2, height / 2 + 55, 'RESTART', () => {
-      this.pedals?.clearInputs();
-      this.matter.world.resume();
-      this.cleanupRace();
-      this.scene.restart({ vehicleId: this.vehicleId, stageId: this.stageId });
-    });
-    const quit = this.menuBtn(width / 2, height / 2 + 120, 'QUIT', () => {
-      this.pedals?.clearInputs();
-      this.matter.world.resume();
-      this.cleanupRace();
-      this.scene.start('Title');
-    });
-    this.pauseOverlay = this.add
-      .container(0, 0, [bg, title, resume, restart, quit])
-      .setDepth(200);
+  private pauseRace(): void {
+    if (this.ended || this.paused) return;
+    this.paused = true;
+    this.pedals?.clearInputs();
+    this.matter.world.pause();
+    audioBus.duckEngine(true);
+    this.chrome?.setPaused(true);
   }
 
-  private menuBtn(
-    x: number,
-    y: number,
-    label: string,
-    cb: () => void,
-  ): Phaser.GameObjects.Text {
-    return this.add
-      .text(x, y, label, {
-        fontFamily: 'Arial Black',
-        fontSize: '22px',
-        color: '#1a2a1a',
-        backgroundColor: '#f0e6c8',
-        padding: { x: 22, y: 12 },
-      })
-      .setOrigin(0.5)
-      .setScrollFactor(0)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', cb);
+  private resumeRace(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.pedals?.clearInputs();
+    this.matter.world.resume();
+    audioBus.duckEngine(false);
+    this.chrome?.setPaused(false);
+    this.pauseOverlay?.destroy(true);
+    this.pauseOverlay = null;
+  }
+
+  private restartRace(): void {
+    this.pedals?.clearInputs();
+    if (this.paused) this.matter.world.resume();
+    this.cleanupRace();
+    this.scene.restart({ vehicleId: this.vehicleId, stageId: this.stageId });
+  }
+
+  private quitRace(): void {
+    if (this.ended) return;
+    this.pedals?.clearInputs();
+    if (this.paused) this.matter.world.resume();
+    this.cleanupRace();
+    this.scene.start('Title');
   }
 
   private endRun(reason: string): void {
@@ -494,11 +550,13 @@ export class RaceScene extends Phaser.Scene {
 
     const x = this.vehicle.chassis.position.x;
     const distance = Math.max(0, (x - this.startX) / 8);
-    const bonus =
-      Math.floor(
-        (distanceBonusCoins(distance) + airTimeBonus(this.airTime, this.flips)) *
-          this.difficulty.coinMult,
-      );
+    const distBonus = Math.floor(
+      distanceBonusCoins(distance) * this.difficulty.coinMult,
+    );
+    const airBonus = Math.floor(
+      airTimeBonus(this.airTime, this.flips) * this.difficulty.coinMult,
+    );
+    const bonus = distBonus + airBonus;
     const totalCoins = Math.floor(this.runCoins * this.difficulty.coinMult) + bonus;
 
     const save = getSaveSync();
@@ -531,6 +589,8 @@ export class RaceScene extends Phaser.Scene {
         vehicleId: this.vehicleId,
         stageId: this.stageId,
         flips: this.flips,
+        distanceBonus: distBonus,
+        airBonus,
       });
     });
   }
@@ -546,10 +606,13 @@ export class RaceScene extends Phaser.Scene {
       this.pauseKeysBound = false;
     }
     this.dust?.destroy();
+    this.headlight?.destroy();
     this.terrain?.destroy();
     if (this.vehicle) destroyVehicle(this, this.vehicle);
     this.pedals?.destroy();
     this.hud?.destroy();
+    this.chrome?.destroy();
+    this.chrome = null;
     for (const p of this.pickups) {
       try {
         this.matter.world.remove(p.body);

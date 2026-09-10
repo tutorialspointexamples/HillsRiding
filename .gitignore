@@ -41,6 +41,10 @@ android/app/release
 android/.cxx
 .gradle/
 .kotlin/
+android/RELEASE_KEYSTORE_BACKUP.local.txt
+
+# Store listing binary AAB copy (rebuild with npm run android:bundle)
+store-listing/*.aab
 
 # Capacitor
 .capacitor
@@ -51,3 +55,5 @@ android/app/src/main/assets/capacitor.plugins.json
 # OS / misc
 *.iml
 .DS_Store
+*.local.txt
+

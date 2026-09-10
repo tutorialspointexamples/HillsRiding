@@ -127,7 +127,7 @@ export class TerrainGenerator {
       fill.closePath();
       fill.fillPath();
 
-      const band = 22;
+      const band = 18;
       fill.fillStyle(this.stage.groundTop, 1);
       for (let i = 0; i < run.length - 1; i++) {
         const a = run[i];
@@ -137,6 +137,18 @@ export class TerrainGenerator {
         fill.lineTo(b.x, b.y - 2);
         fill.lineTo(b.x, b.y + band);
         fill.lineTo(a.x, a.y + band);
+        fill.closePath();
+        fill.fillPath();
+      }
+      fill.fillStyle(this.stage.groundDeep, 0.55);
+      for (let i = 0; i < run.length - 1; i++) {
+        const a = run[i];
+        const b = run[i + 1];
+        fill.beginPath();
+        fill.moveTo(a.x, a.y + band);
+        fill.lineTo(b.x, b.y + band);
+        fill.lineTo(b.x, b.y + band + 28);
+        fill.lineTo(a.x, a.y + band + 28);
         fill.closePath();
         fill.fillPath();
       }

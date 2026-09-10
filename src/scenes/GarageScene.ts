@@ -10,6 +10,9 @@ import { getSaveSync, saveGame } from '../systems/SaveSystem';
 import { formatCoins } from '../data/economy';
 import { audioBus } from '../audio/AudioBus';
 import { createVehicleArt } from '../game/VehicleVisual';
+import { getUiLayout } from '../ui/layout';
+import { Theme } from '../ui/theme';
+import { addChip, addPanel, addPill } from '../ui/widgets';
 
 export class GarageScene extends Phaser.Scene {
   private vehicleIndex = 0;
@@ -29,7 +32,12 @@ export class GarageScene extends Phaser.Scene {
 
   private draw(): void {
     this.children.removeAll(true);
-    const { width, height } = this.scale;
+    const ui = getUiLayout(this);
+    const { width, height, font, compact } = ui;
+    const left = ui.contentLeft;
+    const right = ui.contentRight;
+    const top = ui.contentTop;
+    const bottom = ui.contentBottom;
     const save = getSaveSync();
     const def = VEHICLES[this.vehicleIndex];
     const prog = save.vehicles[def.id] ?? {
@@ -42,73 +50,85 @@ export class GarageScene extends Phaser.Scene {
     prog.owned = true;
     save.vehicles[def.id] = prog;
 
-    this.add.rectangle(0, 0, width, height, 0x15241c).setOrigin(0);
-    this.add.rectangle(0, 0, width, 70, 0x1f3328).setOrigin(0);
+    this.add.rectangle(0, 0, width, height, Theme.ink).setOrigin(0);
+    const headerH = compact ? 44 : 56;
+    const footerH = Math.max(48, ui.touchMin * 0.75);
+    this.add.rectangle(0, top, width, headerH, Theme.panel).setOrigin(0);
+    const headerY = top + headerH / 2;
+    const footerY = bottom - footerH / 2;
+    const bodyTop = top + headerH + 8;
+    const bodyBottom = footerY - footerH / 2 - 8;
 
     this.add
-      .text(width / 2, 34, 'GARAGE', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '36px',
-        color: '#f0e6c8',
+      .text((left + right) / 2, headerY, 'GARAGE', {
+        fontFamily: Theme.fontDisplay,
+        fontSize: `${font(compact ? 28 : 34)}px`,
+        color: Theme.creamCss,
       })
       .setOrigin(0.5);
-    this.add
-      .text(width - 28, 34, `${formatCoins(save.coins)} coins`, {
-        fontFamily: 'Arial Black',
-        fontSize: '18px',
-        color: '#ffe066',
-      })
-      .setOrigin(1, 0.5);
+    addChip(this, right, headerY, `${formatCoins(save.coins)}`, {
+      fontSize: font(15),
+      originX: 1,
+    });
 
-    const px = width * 0.26;
-    const py = height * 0.4;
+    const cardW = Math.min(320, ui.contentWidth * 0.34);
+    const cardH = Math.min(compact ? 240 : 280, Math.max(180, bodyBottom - bodyTop - 8));
+    const px = left + cardW / 2;
+    const py = bodyTop + cardH / 2;
+    addPanel(this, px, py, cardW, cardH);
 
-    this.add.ellipse(px, py + 52, 220, 30, 0x000000, 0.28);
+    this.add.ellipse(px, py + 36, Math.min(200, cardW - 48), 26, 0x000000, 0.28);
 
-    // Same art as in race
-    const preview = createVehicleArt(this, def, px, py, 1.55);
+    const previewScale = compact ? 1.05 : 1.25;
+    const preview = createVehicleArt(this, def, px, py + 8, previewScale);
     preview.body.setDepth(10);
     preview.wheels.forEach((w) => w.setDepth(9));
 
     this.add
-      .text(px, py - 130, def.name, {
+      .text(px, py - cardH / 2 + 22, def.name, {
         fontFamily: 'Arial Black',
-        fontSize: '26px',
+        fontSize: `${font(20)}px`,
         color: '#ffffff',
+        align: 'center',
+        wordWrap: { width: cardW - 28 },
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5, 0);
     this.add
-      .text(px, py - 98, def.description, {
+      .text(px, py - cardH / 2 + 48, def.description, {
         fontFamily: 'Arial',
-        fontSize: '14px',
+        fontSize: `${font(13)}px`,
         color: '#c8d8c0',
-        wordWrap: { width: 300 },
+        wordWrap: { width: cardW - 36 },
         align: 'center',
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5, 0);
 
     const owned = !!prog.owned;
     const selected = save.selectedVehicleId === def.id;
 
     if (!owned) {
       this.add
-        .text(px, py + 100, `Unlock: ${formatCoins(def.unlockCost)}`, {
+        .text(px, bodyBottom - 36, `Unlock: ${formatCoins(def.unlockCost)}`, {
           fontFamily: 'Arial Black',
           fontSize: '18px',
           color: '#ffaa66',
         })
         .setOrigin(0.5);
-      this.btn(px, py + 145, 'BUY', () => {
-        if (save.coins >= def.unlockCost) {
-          save.coins -= def.unlockCost;
-          prog.owned = true;
-          save.selectedVehicleId = def.id;
-          void saveGame(save);
-          audioBus.playCoin();
-          this.draw();
-        } else {
-          audioBus.playClick();
-        }
+      addPill(this, px, footerY, 'BUY', {
+        tone: 'primary',
+        fontSize: font(14),
+        onClick: () => {
+          if (save.coins >= def.unlockCost) {
+            save.coins -= def.unlockCost;
+            prog.owned = true;
+            save.selectedVehicleId = def.id;
+            void saveGame(save);
+            audioBus.playCoin();
+            this.draw();
+          } else {
+            audioBus.playClick();
+          }
+        },
       });
     } else {
       // Browsing an owned vehicle selects it automatically
@@ -117,54 +137,65 @@ export class GarageScene extends Phaser.Scene {
         void saveGame(save);
       }
 
-      this.add
-        .text(px, py + 100, 'SELECTED — ready to race', {
-          fontFamily: 'Arial Black',
-          fontSize: '15px',
-          color: '#4caf60',
-        })
-        .setOrigin(0.5);
+      addChip(this, px, py + cardH / 2 - 22, 'SELECTED', {
+        fontSize: font(12),
+      });
 
-      this.btn(
-        px,
-        py + 145,
-        'RACE',
-        () => {
+      addPill(this, (left + right) / 2, footerY, 'RACE', {
+        tone: 'primary',
+        fontSize: font(18),
+        minWidth: 160,
+        depth: 80,
+        onClick: () => {
           save.selectedVehicleId = def.id;
           void saveGame(save);
           audioBus.playClick();
           this.scene.start('StageSelect');
         },
-        '#8bc34a',
-      );
+      });
     }
 
-    this.btn(px - 110, height - 42, '< PREV', () => {
-      this.vehicleIndex = (this.vehicleIndex - 1 + VEHICLES.length) % VEHICLES.length;
-      audioBus.playClick();
-      this.draw();
+    addPill(this, left + 64, footerY, 'PREV', {
+      tone: 'secondary',
+      fontSize: font(14),
+      minWidth: 88,
+      depth: 80,
+      onClick: () => {
+        this.vehicleIndex = (this.vehicleIndex - 1 + VEHICLES.length) % VEHICLES.length;
+        audioBus.playClick();
+        this.draw();
+      },
     });
-    this.btn(px + 110, height - 42, 'NEXT >', () => {
-      this.vehicleIndex = (this.vehicleIndex + 1) % VEHICLES.length;
-      audioBus.playClick();
-      this.draw();
+    addPill(this, left + 168, footerY, 'NEXT', {
+      tone: 'secondary',
+      fontSize: font(14),
+      minWidth: 88,
+      depth: 80,
+      onClick: () => {
+        this.vehicleIndex = (this.vehicleIndex + 1) % VEHICLES.length;
+        audioBus.playClick();
+        this.draw();
+      },
     });
 
     const kinds: UpgradeKind[] = ['engine', 'tires', 'suspension', 'awd'];
-    let uy = 110;
+    const upX = left + cardW + 36;
+    const costX = right - 56;
+    let uy = bodyTop + 48;
+    const rowH = 58;
     this.add
-      .text(width * 0.55, 88, 'UPGRADES', {
+      .text(upX, bodyTop + 4, 'UPGRADES', {
         fontFamily: 'Arial Black',
-        fontSize: '22px',
+        fontSize: `${font(18)}px`,
         color: '#f0e6c8',
       })
-      .setOrigin(0, 0.5);
+      .setOrigin(0, 0);
 
     if (!owned) {
       this.add
-        .text(width * 0.55, 130, 'Buy this vehicle to upgrade it.', {
+        .text(upX, bodyTop + 26, 'Buy this vehicle to upgrade it.', {
           fontFamily: 'Arial',
-          fontSize: '15px',
+          fontSize: `${font(13)}px`,
           color: '#889988',
         })
         .setOrigin(0, 0);
@@ -174,19 +205,20 @@ export class GarageScene extends Phaser.Scene {
       const level = prog[kind];
       const cost = upgradeCost(kind, level);
       this.add
-        .text(width * 0.55, uy, `${UPGRADE_LABELS[kind]}  Lv ${level}/${MAX_UPGRADE_LEVEL}`, {
+        .text(upX, uy, `${UPGRADE_LABELS[kind]}  Lv ${level}/${MAX_UPGRADE_LEVEL}`, {
           fontFamily: 'Arial',
-          fontSize: '17px',
+          fontSize: `${font(15)}px`,
           color: owned ? '#ffffff' : '#666666',
         })
         .setOrigin(0, 0.5);
 
-      for (let i = 0; i < MAX_UPGRADE_LEVEL; i++) {
+      const pips = Math.min(MAX_UPGRADE_LEVEL, Math.floor((costX - upX - 90) / 12));
+      for (let i = 0; i < pips; i++) {
         this.add.rectangle(
-          width * 0.55 + i * 14,
-          uy + 22,
-          10,
+          upX + i * 12,
+          uy + 16,
           8,
+          7,
           owned && i < level ? 0x4caf60 : 0x333333,
         );
       }
@@ -194,11 +226,12 @@ export class GarageScene extends Phaser.Scene {
       const canBuy =
         owned && level < MAX_UPGRADE_LEVEL && save.coins >= cost && Number.isFinite(cost);
       const costLabel = level >= MAX_UPGRADE_LEVEL ? 'MAX' : formatCoins(cost);
-      this.btn(
-        width * 0.9,
-        uy,
-        costLabel,
-        () => {
+      const pill = addPill(this, costX, uy, costLabel, {
+        tone: canBuy ? 'secondary' : 'ghost',
+        fontSize: font(13),
+        minWidth: 72,
+        enabled: canBuy,
+        onClick: () => {
           if (!canBuy) return;
           save.coins -= cost;
           prog[kind] = level + 1;
@@ -206,34 +239,20 @@ export class GarageScene extends Phaser.Scene {
           audioBus.playClick();
           this.draw();
         },
-        canBuy ? '#f0e6c8' : '#555555',
-      );
-      uy += 70;
+      });
+      void pill;
+      uy += rowH;
     }
 
-    this.btn(width - 70, height - 42, 'BACK', () => {
-      audioBus.playClick();
-      this.scene.start('Title');
+    addPill(this, right - 64, footerY, 'BACK', {
+      tone: 'secondary',
+      fontSize: font(16),
+      minWidth: 120,
+      depth: 80,
+      onClick: () => {
+        audioBus.playClick();
+        this.scene.start('Title');
+      },
     });
-  }
-
-  private btn(
-    x: number,
-    y: number,
-    label: string,
-    onClick: () => void,
-    bg = '#f0e6c8',
-  ): void {
-    const t = this.add
-      .text(x, y, label, {
-        fontFamily: 'Arial Black',
-        fontSize: '15px',
-        color: '#1a2a1a',
-        backgroundColor: bg,
-        padding: { x: 14, y: 8 },
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    t.on('pointerdown', onClick);
   }
 }

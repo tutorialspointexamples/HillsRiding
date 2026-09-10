@@ -62,7 +62,7 @@ Output: `android/app/build/outputs/bundle/release/app-release.aab`
 
 4. Upload the `.aab` in [Google Play Console](https://play.google.com/console).
 
-App id: `com.hillsriding.game`
+App id: `com.w3stech.HillsRiding`
 
 Full listing copy, Data safety answers, and asset sizes: **[docs/PLAY_STORE.md](docs/PLAY_STORE.md)**.
 
@@ -70,12 +70,13 @@ Full listing copy, Data safety answers, and asset sizes: **[docs/PLAY_STORE.md](
 
 | Item | Location |
 |------|----------|
-| Privacy Policy (HTML) | `public/legal/privacy-policy.html` |
-| Terms of Service | `public/legal/terms-of-service.html` |
+| Privacy Policy (HTML) | `public/legal/privacy-policy.html` / GitHub Pages |
+| Data deletion | `docs/data-deletion.html` |
 | Support email | `src/data/appInfo.ts` → `SUPPORT_EMAIL` |
+| AdMob publisher | `pub-5172543149836113` |
 | Play Console checklist | `docs/PLAY_STORE.md` |
 
-**Before publishing:** host the Privacy Policy on a public **HTTPS** URL and paste that URL into Play Console → App content → Privacy policy. Update `SUPPORT_EMAIL` to an inbox you monitor.
+**Before publishing:** host the Privacy Policy on a public **HTTPS** URL and paste that URL into Play Console → App content → Privacy policy. Set Developer website to the same GitHub Pages site. Update `SUPPORT_EMAIL` to an inbox you monitor. Complete **Advertising ID = Yes**, **Contains ads = Yes**, and Data safety using `docs/PLAY_STORE.md`.
 
 ## Project layout
 

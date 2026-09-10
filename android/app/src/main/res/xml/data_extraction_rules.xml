@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- Device-to-device transfer + cloud backup of local saves (no accounts). -->
     <cloud-backup>
         <include domain="sharedpref" path="." />
     </cloud-backup>

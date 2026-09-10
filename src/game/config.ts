@@ -7,11 +7,20 @@ import { StageSelectScene } from '../scenes/StageSelectScene';
 import { RaceScene } from '../scenes/RaceScene';
 import { ResultsScene } from '../scenes/ResultsScene';
 import { LegalScene } from '../scenes/LegalScene';
+import { resolveGameSize, DESIGN_WIDTH, DESIGN_HEIGHT } from '../ui/layout';
 
-export const GAME_WIDTH = 1280;
-export const GAME_HEIGHT = 720;
+export const GAME_WIDTH = DESIGN_WIDTH;
+export const GAME_HEIGHT = DESIGN_HEIGHT;
 
 export function createGameConfig(): Phaser.Types.Core.GameConfig {
+  const size = resolveGameSize();
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  const deviceMemory =
+    nav && typeof (nav as Navigator & { deviceMemory?: number }).deviceMemory === 'number'
+      ? (nav as Navigator & { deviceMemory?: number }).deviceMemory!
+      : 8;
+  const lowMem = deviceMemory <= 4;
+
   return {
     type: Phaser.AUTO,
     parent: 'game-container',
@@ -19,16 +28,18 @@ export function createGameConfig(): Phaser.Types.Core.GameConfig {
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
-      width: GAME_WIDTH,
-      height: GAME_HEIGHT,
+      width: size.width,
+      height: size.height,
+      expandParent: false,
+      resizeInterval: 100,
     },
     physics: {
       default: 'matter',
       matter: {
         gravity: { x: 0, y: 1.0 },
         enableSleeping: false,
-        positionIterations: 8,
-        velocityIterations: 6,
+        positionIterations: lowMem ? 4 : 8,
+        velocityIterations: lowMem ? 3 : 6,
       },
     },
     input: {
@@ -45,8 +56,10 @@ export function createGameConfig(): Phaser.Types.Core.GameConfig {
       LegalScene,
     ],
     render: {
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: !lowMem,
+      powerPreference: lowMem ? 'low-power' : 'high-performance',
+      roundPixels: lowMem,
     },
+    autoFocus: true,
   };
 }

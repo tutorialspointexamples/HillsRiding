@@ -1,17 +1,98 @@
 # Google Play Store — Hills Riding
 
-Use this checklist when creating your Play Console listing for **Hills Riding** (`com.hillsriding.game`).
+Listing for **Hills Riding** (`com.w3stech.HillsRiding`) · AdMob publisher **`pub-5172543149836113`**.
 
-## Before you upload
+Public legal site: https://tutorialspointexamples.github.io/HillsRiding/
 
-1. Host **Privacy Policy** and **Terms** on a public HTTPS URL (required by Google Play).
-   - **Live Privacy Policy (GitHub Pages):** https://tutorialspointexamples.github.io/HillsRiding/privacy-policy.html
-   - **Terms:** https://tutorialspointexamples.github.io/HillsRiding/terms-of-service.html
-   - Source files: `docs/privacy-policy.html`, `docs/terms-of-service.html` (also mirrored in `public/legal/`).
-   - Paste the Privacy Policy URL into Play Console → App content → Privacy policy.
-2. Replace `hillsriding.game@gmail.com` in legal pages / `src/data/appInfo.ts` with your real support email.
-3. Create a **release keystore** (once) and keep it safe — losing it means you cannot update the app.
-4. Build a signed **Android App Bundle (`.aab`)**, not only a debug APK.
+| Play Console field | Value |
+|--------------------|--------|
+| Privacy policy | https://tutorialspointexamples.github.io/HillsRiding/privacy-policy.html |
+| Data deletion | https://tutorialspointexamples.github.io/HillsRiding/data-deletion.html |
+| Developer website | https://tutorialspointexamples.github.io/HillsRiding/ |
+| Support email | hillsriding.game@gmail.com |
+
+---
+
+## Play Console declarations (complete these)
+
+Use these answers so they match the app binary and privacy policy.
+
+### App content
+
+| Question | Answer |
+|----------|--------|
+| **Privacy policy** | URL above |
+| **Ads** — Does your app contain ads? | **Yes** |
+| **Advertising ID** — Does your app use advertising ID? | **Yes** (AdMob; manifest has `AD_ID`) |
+| **News apps** | No |
+| **COVID-19 contact tracing / status apps** | No |
+| **Data safety** | Fill using the table below |
+| **Data deletion** | Provide the data-deletion URL; users can Reset Save / uninstall |
+| **Government apps** | No |
+| **Financial features** | No |
+| **Health** | No |
+| **Health Connect** | No |
+| **Foreground services** | None that require Play declaration |
+| **Photo and video permissions** | **No** — app does not use photos/videos |
+| **User-generated content** | No |
+| **Content ratings** | Complete IARC questionnaire |
+| **Target audience** | **18 and over** (or 13+ **without** selecting children). Do **not** choose “Primarily children” or mixed-with-children while using standard AdMob |
+| **Families policy** | Do **not** enroll / do **not** claim Families compliance |
+| **Store listing contact** | Email + developer website URL above |
+
+### Advertising ID (Android 13+)
+
+Answer **Yes**. The app and AdMob declare `com.google.android.gms.permission.AD_ID`. Choosing No will block releases.
+
+### Data safety form
+
+- **Does your app collect or share user data?** Yes (via Google AdMob; game saves stay on device)
+- **Encrypted in transit:** Yes (HTTPS for ads / Play)
+- **Users can request that data be deleted:** Yes — local game data via uninstall/clear/reset; ads via Google tools + support email
+- **Committed to Play Families Policy:** **No** (do not check)
+
+| Data type | Collected? | Shared? | Optional? | Purposes |
+|-----------|------------|---------|-----------|----------|
+| Name, email, phone | No | — | — | — |
+| Precise location | No | — | — | — |
+| Approximate location | Yes (AdMob / IP) | Yes, ad partners | Yes (ads) | Advertising |
+| App interactions / ads | Yes (AdMob) | Yes | Yes | Advertising |
+| Device or other IDs (Advertising ID) | Yes (AdMob) | Yes | Yes | Advertising |
+| Photos / videos | No | — | — | — |
+| Game progress (on device) | Collected on device only — if the form asks “collected by you,” treat as **not sent to your servers**. If you must declare local storage, purpose = App functionality, not shared |
+
+### Content rating (IARC)
+
+- No user-generated chat
+- No real-money gambling
+- Mild cartoon vehicle crashes only
+- **Contains ads:** Yes
+
+### Category
+
+Game → **Racing** (or Arcade)
+
+---
+
+## AdMob / ads.txt
+
+Publisher: `pub-5172543149836113`  
+App ID: `ca-app-pub-5172543149836113~7272066455`
+
+1. In **AdMob → Privacy & messaging**, create GDPR / IDFA / U.S. state messages as required.
+2. Publish **app-ads.txt** at the **root of the domain** you list as Developer website:
+
+```
+google.com, pub-5172543149836113, DIRECT, f08c47fec0942fa0
+```
+
+A copy lives in `docs/app-ads.txt`. GitHub **project** Pages hosts it at  
+`https://tutorialspointexamples.github.io/HillsRiding/app-ads.txt`  
+AdMob crawls **`https://<hostname>/app-ads.txt`** only. For `tutorialspointexamples.github.io`, put the same file at the **user site root** (repo `tutorialspointexamples.github.io`) **or** use a custom domain as Developer website and host `app-ads.txt` there.
+
+3. Play Console → Store settings → **Developer website** = your legal site URL.
+
+---
 
 ## Store listing text
 
@@ -40,93 +121,50 @@ Controls: on-screen GAS / BRAKE / JUMP (or swipe up to jump). Hold left to brake
 Hills Riding is an original game inspired by classic hill-climb racing. Not affiliated with Fingersoft or Hill Climb Racing.
 ```
 
-### Category
+---
 
-- **Application category:** Game → Racing (or Arcade)
+## Technical compliance (already in this project)
 
-### Tags (examples)
+- **Target API 36** (Android 16) — required for new Play uploads from 31 Aug 2026
+- **AD_ID** permission declared
+- HTTPS-only (`usesCleartextTraffic=false`)
+- No camera / mic / photos / precise location
+- Landscape game; 16 KB–friendly packaging flags
 
-`racing`, `cars`, `physics`, `casual`, `hill climb`
+Current version: **1.0.7** (`versionCode` 8)
 
-## Content rating
+---
 
-Complete the IARC questionnaire in Play Console. Expected answers for this game:
+## Play technical quality (Aug 2026 / enforcement 2027)
 
-- No user-generated content chat
-- No real gambling
-- Mild cartoon violence only (vehicle crashes) — typically **Everyone** / low age rating
-- Contains **ads**
+Source: [Elevating app quality](https://android-developers.googleblog.com/2026/08/app-quality-memory-optimization-secure-onboarding.html) and [Play Console technical quality requirements](https://support.google.com/googleplay/android-developer/answer/17492799).
 
-## Ads declaration
+| Requirement | When | Hills Riding |
+|-------------|------|----------------|
+| Edge-to-edge (targetSdk 35+) | Android 15+ | `EdgeToEdge.enable(this)` in `MainActivity`. No `FLAG_FULLSCREEN` / `FLAG_LAYOUT_NO_LIMITS`. No theme `statusBarColor` / `navigationBarColor`. Insets go to the WebView → JS (`__hillsApplyInsets`). Immersive bars use `WindowInsetsControllerCompat.hide()`. |
+| Memory vitals (P90 Anon RSS+Swap) | Feb 2027 | **Game** category (`appCategory="game"`). Pause Phaser + engine audio + AdMob views on background / `onTrimMemory`. `largeHeap=false`. Lower GPU/physics on devices with ≤4 GB `deviceMemory`. |
+| Bitmap memory (background > 200 MB is bad) | Feb 2027 | WebView `onPause` / `pauseTimers` / `clearCache(false)` when UI is hidden. Do not keep banners while backgrounded. |
+| DEX shrink + optimize + obfuscate ≥ 25% | Feb 2027 | **Games only if DEX > 50 MB.** This Capacitor game is typically well under that. Release still uses R8: `minifyEnabled` + `shrinkResources` + `proguard-android-optimize.txt` + `android.enableR8.fullMode=true`. Confirm percentages in Play Console → App bundle explorer after upload. |
+| Zero-Tap Sign-In (Restore Credentials) | Apr 2027 | **Does not apply.** Games are currently out of scope, and this app has **no user accounts**. Local progress uses Android Auto Backup / device transfer of SharedPreferences (`backup_rules.xml` + `data_extraction_rules.xml`). If you add Google/Play Games sign-in later, implement Restore Credentials then. |
 
-- **Contains ads:** Yes
-- Ad format: banner + interstitial / full-screen
-- Mediation: Google AdMob (`ca-app-pub-5172543149836113~7272066455`)
+---
 
-## Data safety form (suggested answers)
-
-Declare accurately; adjust if you add analytics later.
-
-| Data type | Collected? | Shared? | Purpose |
-|-----------|------------|---------|---------|
-| Personal info (name, email) | No | — | — |
-| Location (precise) | No | — | — |
-| Location (approx via ads/IP) | Yes (by AdMob) | Yes (ad partners) | Advertising |
-| App activity / ad interactions | Yes (by AdMob) | Yes | Advertising |
-| Device / advertising ID | Yes (by AdMob) | Yes | Advertising |
-| Game progress | Yes (on device only) | No | App functionality |
-
-- **Data encrypted in transit:** Yes (HTTPS for ads / Play)
-- **Users can request deletion:** Local data cleared by uninstall / clear storage; contact support for questions
-- **Committed to Play Families Policy:** Only if you enroll; otherwise target **general audience** (recommended while showing standard AdMob ads)
-
-## Target audience
-
-Recommended: **18+** or **general / mixed** with ads — avoid “Primarily children” while using standard AdMob units unless you configure child-directed treatment / Families ads.
-
-## App access / permissions
-
-Permissions used:
-
-- `INTERNET` — ads and Google Play services
-- `ACCESS_NETWORK_STATE` — connectivity for ads
-- `AD_ID` — advertising ID (Android 13+)
-
-No camera, contacts, microphone, or precise location.
-
-## Graphics (you must supply)
+## Graphics
 
 | Asset | Size |
 |-------|------|
-| App icon | 512 × 512 PNG (32-bit) |
+| App icon | 512 × 512 PNG |
 | Feature graphic | 1024 × 500 |
-| Phone screenshots | ≥ 2 (landscape 16:9 recommended) |
-| 7" / 10" tablet screenshots | optional but recommended |
+| Phone screenshots | ≥ 2 landscape |
+| Files in repo | `store-listing/` |
 
-Capture screenshots from a release or debug build in landscape.
+---
 
-## Release build commands
+## Release build
 
 ```bash
-# 1) Create keystore once (example)
-keytool -genkeypair -v -storetype JKS -keystore android/hills-riding-release.jks -alias hillsriding -keyalg RSA -keysize 2048 -validity 10000
-
-# 2) Copy android/keystore.properties.example → android/keystore.properties and fill passwords
-
-# 3) Sync web + native
 npm run android:sync
-
-# 4) Build Play Bundle
-npm run android:bundle
+cd android && gradlew.bat assembleRelease bundleRelease
 ```
 
-Output (typical):
-
-`android/app/build/outputs/bundle/release/app-release.aab`
-
-Upload that AAB in Play Console → Production / Testing track.
-
-## Support
-
-- Email: see `SUPPORT_EMAIL` in `src/data/appInfo.ts`
-- Privacy / Terms: host `public/legal/*.html` publicly and link them in Play Console and on the store listing
+Upload **`.aab`**: `HillsRiding-release.aab` or `android/app/build/outputs/bundle/release/app-release.aab`

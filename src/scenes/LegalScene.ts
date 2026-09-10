@@ -1,13 +1,16 @@
 import Phaser from 'phaser';
 import { audioBus } from '../audio/AudioBus';
+import { getUiLayout } from '../ui/layout';
+import { Theme } from '../ui/theme';
+import { addPill } from '../ui/widgets';
 import {
   APP_NAME,
   APP_PACKAGE,
   APP_VERSION,
-  PRIVACY_PATH,
+  ADMOB_PUBLISHER_ID,
+  DATA_DELETION_URL,
   PRIVACY_POLICY_URL,
   SUPPORT_EMAIL,
-  TERMS_PATH,
 } from '../data/appInfo';
 
 type LegalPage = 'menu' | 'privacy' | 'terms' | 'about';
@@ -15,11 +18,12 @@ type LegalPage = 'menu' | 'privacy' | 'terms' | 'about';
 const PRIVACY_TEXT = [
   'Hills Riding stores game progress only on your device (coins, vehicles, settings, scores).',
   'We do not create online accounts or ask for your name or email in-game.',
-  'The free App shows ads via Google AdMob. Google and ad partners may use advertising IDs and similar technical data. See Google’s Privacy Policy.',
-  'You can reset your advertising ID in Android settings. Uninstalling the App removes local saves on that device.',
-  'Not directed primarily at children under 13. Parents should supervise younger players.',
+  `Ads use Google AdMob (publisher ${ADMOB_PUBLISHER_ID}). Google may use the Android Advertising ID.`,
+  'Reset or opt out of ads personalization in Android Settings → Google → Ads.',
+  'Not directed primarily at children under 13. Not in the Play Families program.',
+  `Delete local data: Reset Save, clear app storage, or uninstall. ${DATA_DELETION_URL}`,
   `Contact: ${SUPPORT_EMAIL}`,
-  'Full policy: open Privacy Policy from this screen, or visit the public Play Store URL listed in About.',
+  `Full policy: ${PRIVACY_POLICY_URL}`,
 ].join('\n\n');
 
 const TERMS_TEXT = [
@@ -36,9 +40,10 @@ const ABOUT_TEXT = [
   `${APP_NAME} v${APP_VERSION}`,
   `Package: ${APP_PACKAGE}`,
   'Physics hill-climb racing for Android.',
-  'Ads: Google AdMob',
+  `Ads: Google AdMob (${ADMOB_PUBLISHER_ID})`,
   `Support: ${SUPPORT_EMAIL}`,
-  `Privacy (Play Store): ${PRIVACY_POLICY_URL}`,
+  `Privacy: ${PRIVACY_POLICY_URL}`,
+  `Data deletion: ${DATA_DELETION_URL}`,
   'Thank you for playing!',
 ].join('\n\n');
 
@@ -54,9 +59,19 @@ export class LegalScene extends Phaser.Scene {
   }
 
   create(): void {
-    const { width, height } = this.scale;
-    this.add.rectangle(0, 0, width, height, 0x121c16).setOrigin(0);
-    this.add.rectangle(0, 0, width, 64, 0x1f3328).setOrigin(0);
+    const ui = getUiLayout(this);
+    const { width, height, font, compact } = ui;
+    const left = ui.contentLeft;
+    const right = ui.contentRight;
+    const top = ui.contentTop;
+    const bottom = ui.contentBottom;
+    const headerH = compact ? 44 : 52;
+    const footerH = Math.max(46, ui.touchMin * 0.72);
+    const headerY = top + headerH / 2;
+    const footerY = bottom - footerH / 2;
+
+    this.add.rectangle(0, 0, width, height, Theme.ink).setOrigin(0);
+    this.add.rectangle(0, top, width, headerH, Theme.panel).setOrigin(0);
 
     const title =
       this.page === 'privacy'
@@ -68,106 +83,63 @@ export class LegalScene extends Phaser.Scene {
             : 'LEGAL & INFO';
 
     this.add
-      .text(width / 2, 32, title, {
-        fontFamily: 'Georgia, serif',
-        fontSize: '28px',
-        color: '#f0e6c8',
+      .text((left + right) / 2, headerY, title, {
+        fontFamily: Theme.fontDisplay,
+        fontSize: `${font(compact ? 24 : 28)}px`,
+        color: Theme.creamCss,
       })
       .setOrigin(0.5);
 
     if (this.page === 'menu') {
-      this.drawMenu(width, height);
+      this.drawMenu(ui);
     } else {
-      this.drawDocument(width, height);
+      this.drawDocument(ui);
     }
 
-    this.add
-      .text(90, height - 36, 'BACK', {
-        fontFamily: 'Arial Black',
-        fontSize: '16px',
-        color: '#1a2a1a',
-        backgroundColor: '#f0e6c8',
-        padding: { x: 16, y: 10 },
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => {
+    addPill(this, left + 56, footerY, 'BACK', {
+      tone: 'secondary',
+      fontSize: font(15),
+      onClick: () => {
         audioBus.playClick();
         if (this.page === 'menu') this.scene.start('Title');
         else {
           this.page = 'menu';
           this.scene.restart({ page: 'menu' });
         }
-      });
+      },
+    });
   }
 
-  private drawMenu(width: number, height: number): void {
+  private drawMenu(ui: ReturnType<typeof getUiLayout>): void {
+    const left = ui.contentLeft;
+    const right = ui.contentRight;
+    const top = ui.contentTop + 52;
+    const bottom = ui.contentBottom - 64;
+    const cx = (left + right) / 2;
     const items: { label: string; page: LegalPage }[] = [
       { label: 'PRIVACY POLICY', page: 'privacy' },
       { label: 'TERMS OF SERVICE', page: 'terms' },
       { label: 'ABOUT', page: 'about' },
     ];
+    const span = Math.max(120, bottom - top);
     items.forEach((item, i) => {
-      this.add
-        .text(width / 2, height * 0.32 + i * 70, item.label, {
-          fontFamily: 'Arial Black',
-          fontSize: '22px',
-          color: '#1a2a1a',
-          backgroundColor: '#f0e6c8',
-          padding: { x: 28, y: 12 },
-        })
-        .setOrigin(0.5)
-        .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => {
+      addPill(this, cx, top + span * (0.22 + i * 0.24), item.label, {
+        tone: i === 0 ? 'primary' : 'secondary',
+        fontSize: ui.font(16),
+        minWidth: 240,
+        onClick: () => {
           audioBus.playClick();
           this.scene.restart({ page: item.page });
-        });
-    });
-
-    this.add
-      .text(
-        width / 2,
-        height * 0.72,
-        'Host the full Privacy Policy online for Google Play.',
-        {
-          fontFamily: 'Arial',
-          fontSize: '14px',
-          color: '#9aaa90',
-          align: 'center',
-          wordWrap: { width: width - 80 },
         },
-      )
-      .setOrigin(0.5);
-
-    // Open bundled HTML when available (browser / WebView)
-    this.add
-      .text(width / 2, height * 0.82, 'Open full Privacy HTML', {
-        fontFamily: 'Arial',
-        fontSize: '14px',
-        color: '#7dffa0',
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => {
-        audioBus.playClick();
-        window.open(PRIVACY_PATH, '_blank');
       });
-
-    this.add
-      .text(width / 2, height * 0.88, 'Open full Terms HTML', {
-        fontFamily: 'Arial',
-        fontSize: '14px',
-        color: '#7dffa0',
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => {
-        audioBus.playClick();
-        window.open(TERMS_PATH, '_blank');
-      });
+    });
   }
 
-  private drawDocument(width: number, height: number): void {
+  private drawDocument(ui: ReturnType<typeof getUiLayout>): void {
+    const left = ui.contentLeft;
+    const right = ui.contentRight;
+    const top = ui.contentTop + 60;
+    const bottom = ui.contentBottom - 64;
     const body =
       this.page === 'privacy'
         ? PRIVACY_TEXT
@@ -175,24 +147,26 @@ export class LegalScene extends Phaser.Scene {
           ? TERMS_TEXT
           : ABOUT_TEXT;
 
+    const viewW = right - left;
+    const viewH = Math.max(80, bottom - top);
     const maskShape = this.add
-      .rectangle(width / 2, height / 2 + 10, width - 48, height - 140, 0x000000)
+      .rectangle(left + viewW / 2, top + viewH / 2, viewW, viewH, 0x000000)
       .setVisible(false);
     const mask = maskShape.createGeometryMask();
 
     const text = this.add
-      .text(40, 84, body, {
+      .text(left, top, body, {
         fontFamily: 'Arial',
-        fontSize: '16px',
+        fontSize: `${ui.font(16)}px`,
         color: '#e8f0e0',
-        wordWrap: { width: width - 80 },
+        wordWrap: { width: viewW - 8 },
         lineSpacing: 6,
       })
       .setMask(mask);
 
+    const minY = top - Math.max(0, text.height - viewH);
     this.input.on('wheel', (_p: unknown, _g: unknown, _x: number, dy: number) => {
-      text.y -= dy * 0.4;
-      text.y = Phaser.Math.Clamp(text.y, 84 - Math.max(0, text.height - (height - 160)), 84);
+      text.y = Phaser.Math.Clamp(text.y - dy * 0.4, minY, top);
     });
 
     let dragY = 0;
@@ -203,12 +177,7 @@ export class LegalScene extends Phaser.Scene {
       if (!p.isDown) return;
       const dy = p.y - dragY;
       dragY = p.y;
-      text.y += dy;
-      text.y = Phaser.Math.Clamp(
-        text.y,
-        84 - Math.max(0, text.height - (height - 160)),
-        84,
-      );
+      text.y = Phaser.Math.Clamp(text.y + dy, minY, top);
     });
   }
 }

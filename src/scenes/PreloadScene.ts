@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Theme } from '../ui/theme';
 
 export class PreloadScene extends Phaser.Scene {
   constructor() {
@@ -7,21 +8,23 @@ export class PreloadScene extends Phaser.Scene {
 
   preload(): void {
     const { width, height } = this.scale;
+    this.add.rectangle(0, 0, width, height, Theme.ink).setOrigin(0);
     this.add
       .text(width / 2, height / 2 - 50, 'HILLS RIDING', {
-        fontFamily: 'Georgia, serif',
+        fontFamily: Theme.fontDisplay,
         fontSize: '42px',
-        color: '#f0e6c8',
+        color: Theme.creamCss,
       })
       .setOrigin(0.5);
-    const barBg = this.add.rectangle(width / 2, height / 2, 320, 24, 0x222222);
+    const track = this.add.graphics();
+    track.fillStyle(0x000000, 0.45);
+    track.fillRoundedRect(width / 2 - 160, height / 2 - 12, 320, 24, 12);
     const bar = this.add
-      .rectangle(width / 2 - 158, height / 2, 4, 18, 0x4caf60)
+      .rectangle(width / 2 - 156, height / 2, 4, 16, Theme.grass)
       .setOrigin(0, 0.5);
     this.load.on('progress', (v: number) => {
-      bar.width = Math.max(4, 316 * v);
+      bar.width = Math.max(4, 308 * v);
     });
-    void barBg;
 
     this.makePixel();
     this.makeCoin();

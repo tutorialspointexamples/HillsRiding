@@ -17,9 +17,11 @@ export function drawSkyBackground(scene: Phaser.Scene, stage: StageDef): void {
     orb.fillStyle(stage.skyTop, 1);
     orb.fillCircle(232, 100, 28);
   } else {
-    orb.fillStyle(0xffe08a, 0.85);
+    orb.fillStyle(0xfff3b0, 0.28);
+    orb.fillCircle(1080, 90, 96);
+    orb.fillStyle(0xffe08a, 0.9);
     orb.fillCircle(1080, 90, 48);
-    orb.fillStyle(0xfff6c8, 0.35);
+    orb.fillStyle(0xfff6c8, 0.4);
     orb.fillCircle(1080, 90, 70);
   }
 
@@ -69,6 +71,25 @@ export function drawSkyBackground(scene: Phaser.Scene, stage: StageDef): void {
   mid.lineTo(-200, 1000);
   mid.closePath();
   mid.fillPath();
+
+  const props = scene.add.graphics().setScrollFactor(0.45).setDepth(-5);
+  const seed = (n: number) => {
+    const x = Math.sin(n * 127.1 + stage.amplitude) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  for (let i = 0; i < 18; i++) {
+    const px = 120 + i * 220 + seed(i) * 40;
+    const py = 390 + Math.sin(i * 0.7) * 18;
+    if (seed(i + 3) > 0.45) {
+      props.fillStyle(stage.groundDeep, 0.55);
+      props.fillEllipse(px, py + 8, 18 + seed(i + 1) * 10, 10);
+    } else {
+      props.fillStyle(stage.groundTop, 0.7);
+      props.fillCircle(px, py, 8 + seed(i + 2) * 6);
+      props.fillCircle(px - 8, py + 4, 6);
+      props.fillCircle(px + 9, py + 3, 7);
+    }
+  }
 
   void h;
 }

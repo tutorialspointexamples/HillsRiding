@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">Hills Riding</string>
     <string name="title_activity_main">Hills Riding</string>
-    <string name="package_name">com.hillsriding.game</string>
-    <string name="custom_url_scheme">com.hillsriding.game</string>
+    <string name="package_name">com.w3stech.HillsRiding</string>
+    <string name="custom_url_scheme">com.w3stech.HillsRiding</string>
     <!-- AdMob App ID (from admob.google.com) -->
     <string name="admob_app_id">ca-app-pub-5172543149836113~7272066455</string>
 </resources>

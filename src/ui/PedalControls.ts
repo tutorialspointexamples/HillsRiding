@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
 import { getSaveSync } from '../systems/SaveSystem';
-import { BANNER_CLEARANCE_PX } from './layout';
+import { HUD_COLUMN_H, HUD_COLUMN_W } from './HudOverlay';
+import { getPedalLayout, getUiLayout } from './layout';
 
 /**
  * Touch + keyboard controls.
  * Auto-drive follows save.autoDrive (default ON).
- * Pedals sit above the bottom ad banner.
+ * Pedals sit above the bottom ad banner and scale for phone/tablet.
  */
 export class PedalControls {
   gas = false;
@@ -53,55 +54,53 @@ export class PedalControls {
     scene.input.addPointer(4);
     scene.input.setTopOnly(false);
 
-    const h = scene.scale.height;
-    const w = scene.scale.width;
-    const pad = Math.max(16, w * 0.02);
-    // Keep all pedals above the AdMob banner
-    const bottom = BANNER_CLEARANCE_PX + pad;
-    const btnR = Math.min(80, h * 0.17);
-    const jumpR = Math.min(58, h * 0.12);
+    const L = getPedalLayout(scene);
 
     this.brakeBtn = this.makeVisual(
-      pad + btnR,
-      h - bottom - btnR,
-      btnR,
+      L.brakeX,
+      L.brakeY,
+      L.btnR,
       0xc62828,
       'BRAKE',
     );
-    this.gasBtn = this.makeVisual(
-      w - pad - btnR,
-      h - bottom - btnR,
-      btnR,
-      0x2e7d32,
-      'GAS',
-    );
+    this.gasBtn = this.makeVisual(L.gasX, L.gasY, L.btnR, 0x2e7d32, 'GAS');
     this.jumpBtn = this.makeVisual(
-      w - pad - btnR * 2.45,
-      h - bottom - jumpR - 12,
-      jumpR,
+      L.jumpX,
+      L.jumpY,
+      L.jumpR,
       0x1565c0,
       'JUMP',
     );
 
     this.hint = scene.add
       .text(
-        w / 2,
-        h - bottom + 8,
+        scene.scale.width / 2,
+        L.hintY,
         this.autoGas
           ? 'Auto-drive ON · Hold LEFT brake · Swipe UP / JUMP'
           : 'Auto-drive OFF · Hold GAS · Hold BRAKE · JUMP',
         {
           fontFamily: 'Arial',
-          fontSize: '13px',
+          fontSize: `${Math.max(11, Math.round(scene.scale.height * 0.018))}px`,
           color: '#ffffff',
           stroke: '#000000',
           strokeThickness: 3,
+          align: 'center',
+          wordWrap: { width: scene.scale.width * 0.7 },
         },
       )
       .setOrigin(0.5, 1)
       .setScrollFactor(0)
       .setDepth(121)
       .setAlpha(0.85);
+    const hint = this.hint;
+    this.scene.time.delayedCall(4200, () => {
+      this.scene.tweens.add({
+        targets: hint,
+        alpha: 0,
+        duration: 600,
+      });
+    });
 
     if (scene.input.keyboard) {
       this.keys = {
@@ -147,7 +146,6 @@ export class PedalControls {
       jumpHeld = jumpHeld || jumpKey;
     }
 
-    // Brake always wins over gas
     if (brake) gas = false;
 
     this.gas = gas;
@@ -199,35 +197,29 @@ export class PedalControls {
     this.hint.destroy();
   }
 
-  private isPauseCorner(x: number, y: number): boolean {
-    const w = this.scene.scale.width;
-    return x > w - 110 && y < 70;
+  private isHudCorner(x: number, y: number): boolean {
+    const ui = getUiLayout(this.scene);
+    return (
+      x > ui.contentRight - HUD_COLUMN_W &&
+      y < ui.contentTop + HUD_COLUMN_H
+    );
   }
 
   private classify(x: number, y: number): 'gas' | 'brake' | 'jump' | 'none' {
     const w = this.scene.scale.width;
     const h = this.scene.scale.height;
-    if (this.isPauseCorner(x, y)) return 'none';
+    if (this.isHudCorner(x, y)) return 'none';
 
-    const pad = Math.max(16, w * 0.02);
-    const bottom = BANNER_CLEARANCE_PX + pad;
-    const btnR = Math.min(80, h * 0.17);
-    const jumpR = Math.min(58, h * 0.12);
+    const L = getPedalLayout(this.scene);
+    const hitJump = L.jumpR + 32;
+    const jdx = x - L.jumpX;
+    const jdy = y - L.jumpY;
+    if (jdx * jdx + jdy * jdy <= hitJump * hitJump) return 'jump';
 
-    // JUMP button region (must match visual position above banner)
-    const jumpCx = w - pad - btnR * 2.45;
-    const jumpCy = h - bottom - jumpR - 12;
-    const hitR = jumpR + 28;
-    const jdx = x - jumpCx;
-    const jdy = y - jumpCy;
-    if (jdx * jdx + jdy * jdy <= hitR * hitR) return 'jump';
+    if (y > h - getPedalLayout(this.scene).bottom) return 'none';
 
-    // Ignore taps on the banner strip itself
-    if (y > h - BANNER_CLEARANCE_PX) return 'none';
-
-    // Large side zones — above the banner
-    if (y < h * 0.35) {
-      if (x > w * 0.2 && x < w * 0.8) return 'jump';
+    if (y < h * 0.32) {
+      if (x > w * 0.22 && x < w * 0.78) return 'jump';
       return 'none';
     }
 
@@ -249,13 +241,11 @@ export class PedalControls {
   }
 
   private handleDown(p: Phaser.Input.Pointer): void {
-    // Prefer game coords (works with Scale.FIT letterboxing)
     const x = p.x;
     const y = p.y;
     this.downX.set(p.id, x);
     this.downY.set(p.id, y);
-    const kind = this.classify(x, y);
-    this.assign(p.id, kind);
+    this.assign(p.id, this.classify(x, y));
   }
 
   private handleMove(p: Phaser.Input.Pointer): void {
@@ -264,10 +254,8 @@ export class PedalControls {
     const y = p.y;
     const startY = this.downY.get(p.id);
     if (startY !== undefined && startY - y > 36) {
-      // Swipe up → jump (Temple Run)
       this.jumpQueued = true;
     }
-    // Stay on gas/brake while thumb slides a bit
     if (startY === undefined || Math.abs(startY - y) < 55) {
       const kind = this.classify(x, y);
       if (kind === 'gas' || kind === 'brake') this.assign(p.id, kind);
@@ -293,19 +281,20 @@ export class PedalControls {
     color: number,
     label: string,
   ): Phaser.GameObjects.Container {
-    const bg = this.scene.add.circle(0, 0, r, color, 0.72);
+    const bg = this.scene.add.circle(0, 0, r, color, 0.82);
     bg.setStrokeStyle(5, 0xffffff, 0.95);
+    const inner = this.scene.add.circle(0, 0, r * 0.72, 0xffffff, 0.12);
     const text = this.scene.add
       .text(0, 0, label, {
         fontFamily: 'Arial Black, Arial',
-        fontSize: `${Math.floor(r * 0.26)}px`,
+        fontSize: `${Math.max(12, Math.floor(r * 0.26))}px`,
         color: '#ffffff',
         stroke: '#000000',
         strokeThickness: 4,
       })
       .setOrigin(0.5);
     return this.scene.add
-      .container(x, y, [bg, text])
+      .container(x, y, [bg, inner, text])
       .setScrollFactor(0)
       .setDepth(120);
   }

@@ -9,13 +9,29 @@
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <title>Hills Riding</title>
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#1a3a2a" />
+    <meta name="screen-orientation" content="landscape" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title></title>
     <style>
+      :root {
+        --safe-top: env(safe-area-inset-top, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
+        --safe-left: env(safe-area-inset-left, 0px);
+        --safe-right: env(safe-area-inset-right, 0px);
+        --banner-h: 100px;
+        --sys-top: env(safe-area-inset-top, 0px);
+        --sys-bottom: env(safe-area-inset-bottom, 0px);
+        --sys-left: env(safe-area-inset-left, 0px);
+        --sys-right: env(safe-area-inset-right, 0px);
+      }
       * {
         margin: 0;
         padding: 0;
         box-sizing: border-box;
         -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
         user-select: none;
         touch-action: none;
       }
@@ -23,8 +39,15 @@
       body {
         width: 100%;
         height: 100%;
+        height: 100dvh;
         overflow: hidden;
-        background: #1a3a2a;
+        background: #1a3a2a !important;
+        color-scheme: dark;
+        overscroll-behavior: none;
+        position: fixed;
+        inset: 0;
+        margin: 0 !important;
+        padding: 0 !important;
       }
       /* Allow AdSense iframes to capture their own touch events */
       .adsbygoogle,
@@ -34,9 +57,37 @@
         pointer-events: auto !important;
         user-select: auto !important;
       }
+      /* Keep browser banner strip from expanding over the game */
+      #hr-web-banner {
+        position: fixed !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        height: 100px !important;
+        max-height: 100px !important;
+        overflow: hidden !important;
+        contain: strict !important;
+        z-index: 9000;
+      }
+      #hr-web-banner iframe,
+      #hr-web-banner ins,
+      #hr-web-banner div {
+        max-height: 100px !important;
+        max-width: 100% !important;
+      }
+      /* Ad breaks are native interstitials now. A stray HTML overlay must never
+         be able to paint over the game again. */
+      #hr-fullscreen-ad {
+        display: none !important;
+      }
       #game-container {
+        position: fixed;
+        top: 0;
+        left: 0;
         width: 100%;
-        height: 100%;
+        height: calc(100dvh - var(--banner-h, 100px));
+        overflow: hidden;
+        background: #1a3a2a;
         touch-action: none;
         -webkit-user-select: none;
         user-select: none;
@@ -46,6 +97,125 @@
         touch-action: none;
         -webkit-user-select: none;
         user-select: none;
+      }
+      #hr-race-controls {
+        position: absolute;
+        top: calc(8px + var(--sys-top, 0px));
+        right: calc(8px + var(--sys-right, 0px));
+        z-index: 40;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        pointer-events: auto;
+      }
+      #hr-race-controls button,
+      #hr-pause-sheet button {
+        min-width: 92px;
+        min-height: 48px;
+        padding: 10px 14px;
+        border: 0;
+        border-radius: 999px;
+        font-family: Arial Black, Arial, sans-serif;
+        font-size: 14px;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      #hr-race-controls button {
+        background: #122018ee;
+        color: #f4ead0;
+      }
+      #hr-race-controls button[data-act='quit'] {
+        background: #e85d4c;
+        color: #fff6f4;
+      }
+      #hr-pause-sheet {
+        position: absolute;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #122018cc;
+        pointer-events: auto;
+      }
+      #hr-pause-sheet[hidden] {
+        display: none;
+      }
+      .hr-pause-card {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 220px;
+        padding: 22px 20px;
+        border-radius: 18px;
+        background: #1c3326;
+        text-align: center;
+      }
+      .hr-pause-card p {
+        margin: 0 0 4px;
+        color: #f4ead0;
+        font-family: Georgia, serif;
+        font-size: 32px;
+      }
+      .hr-pause-card button {
+        background: #f4ead0;
+        color: #122018;
+      }
+      .hr-pause-card button[data-act='quit'] {
+        background: #e85d4c;
+        color: #fff6f4;
+      }
+      #orient-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #1a3a2a;
+        color: #f5ecd4;
+        font-family: Georgia, serif;
+        padding: max(16px, env(safe-area-inset-top))
+          max(16px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom))
+          max(16px, env(safe-area-inset-left));
+        text-align: center;
+      }
+      #orient-overlay .orient-card {
+        max-width: 320px;
+      }
+      #orient-overlay .orient-icon {
+        font-size: 64px;
+        line-height: 1.2;
+        margin-bottom: 12px;
+        animation: spin-hint 2.4s ease-in-out infinite;
+      }
+      #orient-overlay p {
+        font-size: 1.4rem;
+        margin-bottom: 8px;
+      }
+      #orient-overlay span {
+        font-family: Arial, sans-serif;
+        font-size: 0.95rem;
+        color: #c8d8c0;
+      }
+      @keyframes spin-hint {
+        0%,
+        100% {
+          transform: rotate(0deg);
+        }
+        40% {
+          transform: rotate(90deg);
+        }
+        60% {
+          transform: rotate(90deg);
+        }
+      }
+      @media (orientation: landscape) {
+        #orient-overlay {
+          display: none !important;
+        }
       }
     </style>
   </head>

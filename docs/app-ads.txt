@@ -1,0 +1,5 @@
+# Authorized sellers for Hills Riding (AdMob)
+# Publisher ID: pub-5172543149836113
+# Host this file at the ROOT of the developer website domain listed in Play Console
+# (e.g. https://yourdomain.com/app-ads.txt). See docs/PLAY_STORE.md.
+google.com, pub-5172543149836113, DIRECT, f08c47fec0942fa0

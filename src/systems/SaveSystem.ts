@@ -27,10 +27,6 @@ export interface SaveData {
   tutorialDone: boolean;
   totalDistance: number;
   runs: number;
-  /** Bought fuel cans in inventory. */
-  fuelCans: number;
-  /** How many cans to use on the next race (0–3). */
-  fuelCansEquipped: number;
 }
 
 function defaultVehicles(): Record<string, VehicleProgress> {
@@ -54,7 +50,7 @@ export function createDefaultSave(): SaveData {
     selectedStageId: 'green_hills',
     difficulty: 'normal',
     vehicles: defaultVehicles(),
-    ownedStages: STAGES.filter((s) => s.unlockCost === 0).map((s) => s.id),
+    ownedStages: STAGES.map((s) => s.id),
     bestDistance: {},
     muted: false,
     musicMuted: false,
@@ -62,8 +58,6 @@ export function createDefaultSave(): SaveData {
     tutorialDone: false,
     totalDistance: 0,
     runs: 0,
-    fuelCans: 1,
-    fuelCansEquipped: 0,
   };
 }
 
@@ -146,11 +140,9 @@ function migrate(data: SaveData): SaveData {
       vehicles[v.id].owned = true;
     }
   }
-  const freeStages = STAGES.filter((s) => s.unlockCost === 0).map((s) => s.id);
   const validIds = new Set(STAGES.map((s) => s.id));
-  const owned = new Set(
-    [...(data.ownedStages ?? []), ...freeStages].filter((id) => validIds.has(id)),
-  );
+  // All stages stay unlocked (same policy as vehicles).
+  const owned = new Set(STAGES.map((s) => s.id));
   const best = data.bestDistance ?? {};
   // Carry old stage records toward Green Hills unlock progress
   if (!best.green_hills) {
@@ -159,12 +151,6 @@ function migrate(data: SaveData): SaveData {
       best.frost_pass ?? 0,
       best.dust_dunes ?? 0,
     );
-  }
-  for (const stage of STAGES) {
-    if (owned.has(stage.id)) continue;
-    if (!stage.prevStageId) continue;
-    const prevBest = best[stage.prevStageId] ?? 0;
-    if (prevBest >= stage.unlockPrevDistance) owned.add(stage.id);
   }
   let selectedStageId = data.selectedStageId ?? base.selectedStageId;
   if (!validIds.has(selectedStageId)) selectedStageId = base.selectedStageId;
@@ -177,11 +163,6 @@ function migrate(data: SaveData): SaveData {
     ownedStages: [...owned],
     bestDistance: best,
     autoDrive: data.autoDrive !== false,
-    fuelCans: data.fuelCans != null ? Math.max(0, data.fuelCans) : 1,
-    fuelCansEquipped: Math.max(
-      0,
-      Math.min(3, data.fuelCansEquipped ?? 0),
-    ),
   };
 }
 

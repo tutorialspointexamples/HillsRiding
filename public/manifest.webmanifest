@@ -1,0 +1,9 @@
+{
+  "name": "Hills Riding",
+  "short_name": "Hills Riding",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1a3a2a",
+  "theme_color": "#1a3a2a",
+  "start_url": "/"
+}
