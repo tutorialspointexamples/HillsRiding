@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@xml/config,@drawable/splash,@drawable/splash_logo,@layout/capacitor_bridge_layout_main,@layout/no_webview,@layout/activity_main,@id/hr_insets_bound" />

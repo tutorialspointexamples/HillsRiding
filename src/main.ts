@@ -9,7 +9,6 @@ import {
   initBanner,
   purgeTopOverlays,
   setAdsForeground,
-  startInterstitialLoop,
 } from './ads/AdManager';
 import {
   applyNativeInsets,
@@ -60,16 +59,37 @@ async function bootstrap(): Promise<void> {
   const game = new Phaser.Game(createGameConfig());
   (window as unknown as { __hillsGame: Phaser.Game }).__hillsGame = game;
 
+  let lastAppState: 'foreground' | 'background' = 'foreground';
+  let fgAdsTimer: ReturnType<typeof setTimeout> | null = null;
   const applyMemoryHint = (level: string) => {
     try {
-      if (level === 'background' || level === 'hidden' || level === 'critical') {
+      const nextState: 'foreground' | 'background' =
+        level === 'background' || level === 'hidden' ? 'background' : 'foreground';
+      // Deduplicate onPause / visibilitychange / appStateChange bursts so we never
+      // fire 3 overlapping pause/resume + AdMob bridge calls during a focus transition.
+      if (nextState === lastAppState) return;
+      lastAppState = nextState;
+
+      if (fgAdsTimer) {
+        clearTimeout(fgAdsTimer);
+        fgAdsTimer = null;
+      }
+
+      if (nextState === 'background') {
         game.pause();
         audioBus.stopEngine();
         audioBus.stopMusic();
         void setAdsForeground(false);
-      } else if (level === 'foreground') {
+      } else {
         game.resume();
-        void setAdsForeground(true);
+        // Let Android finish transferring window focus to MainActivity before
+        // AdMob touches native banner views.
+        fgAdsTimer = setTimeout(() => {
+          fgAdsTimer = null;
+          if (lastAppState === 'foreground') {
+            void setAdsForeground(true);
+          }
+        }, 220);
       }
     } catch (e) {
       console.warn('[Memory]', e);
@@ -85,6 +105,27 @@ async function bootstrap(): Promise<void> {
   if (Capacitor.isNativePlatform()) {
     void App.addListener('appStateChange', ({ isActive }) => {
       applyMemoryHint(isActive ? 'foreground' : 'background');
+    });
+    void App.addListener('backButton', () => {
+      try {
+        if (game.scene.isActive('Race')) {
+          const pauseBtn = document.querySelector<HTMLButtonElement>(
+            '#hr-race-controls [data-act="pause"]',
+          );
+          if (pauseBtn) pauseBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          return;
+        }
+        const subScenes = ['Garage', 'StageSelect', 'CupSelect', 'Trophies', 'Legal', 'Results'];
+        for (const key of subScenes) {
+          if (game.scene.isActive(key)) {
+            game.scene.start('Title');
+            return;
+          }
+        }
+        void App.minimizeApp();
+      } catch {
+        /* ignore */
+      }
     });
   }
 
@@ -103,7 +144,12 @@ async function bootstrap(): Promise<void> {
       Math.abs(game.scale.height - size.height) > 8;
     if (changed) {
       game.scale.setGameSize(size.width, size.height);
-      if (!game.scene.isActive('Race')) {
+      const blockRestart =
+        game.scene.isActive('Race') ||
+        game.scene.isPaused('Race') ||
+        game.scene.isActive('Results') ||
+        game.scene.isPaused('Results');
+      if (!blockRestart) {
         for (const s of game.scene.getScenes(true)) {
           s.scene.restart();
         }
@@ -141,28 +187,26 @@ async function bootstrap(): Promise<void> {
     requestViewportSync();
   };
 
-  try {
-    void initBanner()
-      .catch((e) => console.warn('[Ads] init', e))
-      .finally(() => {
-        try {
-          startInterstitialLoop();
-        } catch (e) {
-          console.warn('[Ads] loop', e);
-        }
-      });
-  } catch (e) {
-    console.warn('[Ads] bootstrap', e);
-  }
+  // Defer AdMob init & banner creation until after the first frame paints and
+  // Android has transferred window focus to MainActivity (prevents cold-start ANRs).
+  window.setTimeout(() => {
+    try {
+      void initBanner().catch((e) => console.warn('[Ads] init', e));
+    } catch (e) {
+      console.warn('[Ads] bootstrap', e);
+    }
+  }, 1200);
 
   if (Capacitor.isNativePlatform()) {
     const blockTouch = (e: Event) => {
       e.preventDefault();
     };
     const canvas = game.canvas;
-    canvas.style.touchAction = 'none';
-    canvas.addEventListener('touchstart', blockTouch, { passive: false });
-    canvas.addEventListener('touchmove', blockTouch, { passive: false });
+    if (canvas) {
+      canvas.style.touchAction = 'none';
+      canvas.addEventListener('touchstart', blockTouch, { passive: false });
+      canvas.addEventListener('touchmove', blockTouch, { passive: false });
+    }
   }
 
   const unlock = () => {
@@ -175,4 +219,6 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('keydown', unlock);
 }
 
-void bootstrap();
+void bootstrap().catch((err) => {
+  console.error('[HillsRiding] bootstrap failed', err);
+});

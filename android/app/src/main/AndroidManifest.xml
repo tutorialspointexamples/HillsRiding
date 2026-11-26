@@ -19,10 +19,16 @@
         android:extractNativeLibs="false"
         android:fullBackupOnly="true">
 
-        <!-- AdMob App ID -->
+        <!-- AdMob App ID + off-main-thread init/loading to prevent ANRs -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="@string/admob_app_id"/>
+        <meta-data
+            android:name="com.google.android.gms.ads.flag.OPTIMIZE_INITIALIZATION"
+            android:value="true"/>
+        <meta-data
+            android:name="com.google.android.gms.ads.flag.OPTIMIZE_AD_LOADING"
+            android:value="true"/>
 
         <!-- Games keep landscape lock on tablets (API 36+). -->
         <property

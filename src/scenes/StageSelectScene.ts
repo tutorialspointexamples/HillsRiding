@@ -20,11 +20,14 @@ interface Grid {
 }
 
 export class StageSelectScene extends Phaser.Scene {
+  private launching = false;
+
   constructor() {
     super('StageSelect');
   }
 
   create(): void {
+    this.launching = false;
     const ui = getUiLayout(this);
     const { width, height, compact, font } = ui;
     const save = getSaveSync();
@@ -121,12 +124,13 @@ export class StageSelectScene extends Phaser.Scene {
    * card shape closest to a poster, so wide phones and tall tablets both work.
    */
   private resolveGrid(areaW: number, areaH: number, compact: boolean): Grid {
-    const gapX = compact ? 12 : 18;
-    const gapY = compact ? 10 : 16;
-    const target = 0.78;
+    const gapX = compact ? 10 : 16;
+    const gapY = compact ? 8 : 14;
+    const target = 0.85;
     const options = [
-      { cols: STAGES.length, rows: 1 },
+      { cols: 3, rows: Math.ceil(STAGES.length / 3) },
       { cols: 2, rows: Math.ceil(STAGES.length / 2) },
+      { cols: STAGES.length, rows: 1 },
     ];
 
     let best: Grid | null = null;
@@ -134,7 +138,7 @@ export class StageSelectScene extends Phaser.Scene {
     for (const { cols, rows } of options) {
       const cardW = (areaW - gapX * (cols - 1)) / cols;
       const cardH = (areaH - gapY * (rows - 1)) / rows;
-      if (cardW < 132 || cardH < 118) continue;
+      if (cardW < 110 || cardH < 96) continue;
       const score = Math.abs(cardW / cardH - target);
       if (score < bestScore) {
         bestScore = score;
@@ -142,12 +146,13 @@ export class StageSelectScene extends Phaser.Scene {
       }
     }
     if (!best) {
-      const cols = STAGES.length;
+      const cols = 3;
+      const rows = Math.ceil(STAGES.length / 3);
       best = {
         cols,
-        rows: 1,
+        rows,
         cardW: (areaW - gapX * (cols - 1)) / cols,
-        cardH: areaH,
+        cardH: (areaH - gapY * (rows - 1)) / rows,
         gapX,
         gapY,
       };
@@ -176,6 +181,8 @@ export class StageSelectScene extends Phaser.Scene {
     const artH = Math.round(h * 0.46);
 
     const start = () => {
+      if (this.launching) return;
+      this.launching = true;
       save.selectedStageId = stage.id;
       void saveGame(save);
       audioBus.playClick();

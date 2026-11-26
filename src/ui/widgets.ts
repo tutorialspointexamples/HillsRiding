@@ -57,24 +57,34 @@ export function addPill(
   const container = scene.add.container(x, y, [bg, text, hitRect]);
   container.setSize(hitW, hitH);
   container.setDepth(opts.depth ?? 40);
-  if (opts.scrollFactor === 0) container.setScrollFactor(0);
+  if (opts.scrollFactor === 0) {
+    bg.setScrollFactor(0);
+    text.setScrollFactor(0);
+    hitRect.setScrollFactor(0);
+    container.setScrollFactor(0);
+  }
 
   let enabled = opts.enabled !== false;
-  let busy = false;
+  let lastClickAt = 0;
   const hit = (pointer: Phaser.Input.Pointer) => {
-    if (!enabled || busy) return;
+    if (!enabled) return;
+    const now = Date.now();
+    if (now - lastClickAt < 220) return;
+    lastClickAt = now;
     pointer.event?.stopPropagation?.();
-    busy = true;
-    scene.tweens.add({
-      targets: container,
-      scale: 0.96,
-      duration: 70,
-      yoyo: true,
-      onComplete: () => {
-        busy = false;
-        opts.onClick?.();
-      },
-    });
+    // Non-blocking press pulse so a paused/interrupted tween can never lock the button.
+    try {
+      scene.tweens.killTweensOf(container);
+      container.setScale(0.96);
+      scene.tweens.add({
+        targets: container,
+        scale: 1,
+        duration: 90,
+      });
+    } catch {
+      /* ignore */
+    }
+    opts.onClick?.();
   };
   hitRect.on('pointerdown', hit);
 

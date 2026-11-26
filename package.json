@@ -1,14 +1,16 @@
 {
   "name": "hillsriding",
   "private": true,
-  "version": "1.0.7",
+  "version": "1.1.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "android:sync": "npm run build && npx cap sync android",
+    "postinstall": "node scripts/apply-admob-banner-patch.mjs",
+    "admob:patch": "node scripts/apply-admob-banner-patch.mjs",
+    "android:sync": "npm run build && npm run admob:patch && npx cap sync android",
     "android:open": "npx cap open android",
     "android:add": "npx cap add android",
     "android:bundle": "npm run android:sync && cd android && gradlew.bat bundleRelease",

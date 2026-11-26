@@ -9,7 +9,7 @@ Public legal site: https://tutorialspointexamples.github.io/HillsRiding/
 | Privacy policy | https://tutorialspointexamples.github.io/HillsRiding/privacy-policy.html |
 | Data deletion | https://tutorialspointexamples.github.io/HillsRiding/data-deletion.html |
 | Developer website | https://tutorialspointexamples.github.io/HillsRiding/ |
-| Support email | hillsriding.game@gmail.com |
+| Support email | tutorialspointexamples@gmail.com |
 
 ---
 
@@ -131,7 +131,7 @@ Hills Riding is an original game inspired by classic hill-climb racing. Not affi
 - No camera / mic / photos / precise location
 - Landscape game; 16 KB–friendly packaging flags
 
-Current version: **1.0.7** (`versionCode` 8)
+Current version: **1.0.9** (`versionCode` 10)
 
 ---
 

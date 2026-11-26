@@ -14,11 +14,14 @@ export function mountRaceChrome(handlers: {
   onRestart: () => void;
 }): RaceChrome {
   const host = document.getElementById('game-container') ?? document.body;
+  // Remove any stale controls from an interrupted scene restart.
+  document.getElementById('hr-race-controls')?.remove();
+  document.getElementById('hr-pause-sheet')?.remove();
 
   const bar = document.createElement('div');
   bar.id = 'hr-race-controls';
   bar.innerHTML =
-    '<button type="button" data-act="mute">SOUND</button>' +
+    '<button type="button" data-act="mute">SFX</button>' +
     '<button type="button" data-act="pause">PAUSE</button>' +
     '<button type="button" data-act="quit">QUIT</button>';
 
@@ -59,7 +62,7 @@ export function mountRaceChrome(handlers: {
 
   return {
     setMuted: (muted: boolean) => {
-      muteBtn.textContent = muted ? 'SOUND OFF' : 'SOUND';
+      muteBtn.textContent = muted ? 'MUTED' : 'SFX';
     },
     setPaused: (paused: boolean) => {
       sheet.hidden = !paused;

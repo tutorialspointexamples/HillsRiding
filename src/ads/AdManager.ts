@@ -39,20 +39,44 @@ export const AD_UNITS = [
   'ca-app-pub-5172543149836113/1253453016',
 ] as const;
 
-const INTERSTITIAL_INTERVAL_MS = 2 * 60 * 1000;
+/** Dedicated AdMob Interstitial ad units (used randomly for full-screen & rewarded ads). */
+export const INTERSTITIAL_AD_UNITS = [
+  'ca-app-pub-5172543149836113/4375622916',
+  'ca-app-pub-5172543149836113/2264464891',
+  'ca-app-pub-5172543149836113/2072893204',
+  'ca-app-pub-5172543149836113/5081492080',
+  'ca-app-pub-5172543149836113/9128101199',
+  'ca-app-pub-5172543149836113/4854135063',
+  'ca-app-pub-5172543149836113/3002831494',
+] as const;
+
 /** Soft refresh — avoid hammering AdMob while idle. */
 const BANNER_ROTATE_MS = 3 * 60 * 1000;
 const FORCED_VIEW_SEC = 10;
 /** Hard cap so an ad can never trap the player. */
 const FULLSCREEN_MAX_SEC = FORCED_VIEW_SEC + 25;
 const BANNER_FAIL_BACKOFF_MS = 20_000;
-const ADMOB_OP_TIMEOUT_MS = 4_000;
+/** Short timeout for show/remove (UI-thread resolve). */
+const ADMOB_OP_TIMEOUT_MS = 8_000;
+/** Interstitial loads often need longer than a few seconds. */
+const ADMOB_PREPARE_TIMEOUT_MS = 45_000;
+const ADMOB_SHOW_INTERSTITIAL_TIMEOUT_MS = 12_000;
+const REWARDED_PREPARE_TIMEOUT_MS = 10_000;
 
 const isNative = Capacitor.isNativePlatform();
 
 function pickUnit(exclude?: string): string {
   const pool = AD_UNITS.filter((u) => u !== exclude);
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+let lastInterstitialUnit: string | null = null;
+
+function pickInterstitialUnit(exclude?: string): string {
+  const pool = INTERSTITIAL_AD_UNITS.filter((u) => u !== exclude);
+  const chosen = pool[Math.floor(Math.random() * pool.length)] ?? INTERSTITIAL_AD_UNITS[0];
+  lastInterstitialUnit = chosen;
+  return chosen;
 }
 
 /** Reject if a native AdMob call takes too long (prevents forever-awaits). */
@@ -77,13 +101,14 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 let admobReady = false;
 let admobInitFailed = false;
 let currentBannerUnit: string | null = null;
+/** True after a successful showBanner until we tear it down. */
+let bannerPresent = false;
 let fullscreenOpen = false;
 /** Pause native banners/interstitials while the app is backgrounded (bitmap vitals). */
 let adsBackgrounded = false;
 let bannerBusy = false;
 let bannerFailUntil = 0;
 let bannerChain: Promise<void> = Promise.resolve();
-let interstitialTimer: ReturnType<typeof setTimeout> | null = null;
 let bannerRotateTimer: ReturnType<typeof setInterval> | null = null;
 let listenersBound = false;
 let bannerRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,15 +146,26 @@ async function ensureAdMob(): Promise<boolean> {
 function bindListeners(): void {
   if (listenersBound) return;
   listenersBound = true;
+  void AdMob.addListener(BannerAdPluginEvents.Loaded, () => {
+    bannerPresent = true;
+  });
   void AdMob.addListener(BannerAdPluginEvents.SizeChanged, (size) => {
-    // Ignore the zero report emitted while a banner is being swapped, otherwise
-    // the playfield resizes twice on every rotation.
     const h = Number(size?.height ?? 0);
-    if (h <= 0) return;
-    setNativeBannerHeight(h + getSystemInsetsScreen().bottom);
+    // Mid-swap zero reports would resize the playfield twice — ignore only then.
+    if (h <= 0) {
+      if (!bannerBusy) setNativeBannerHeight(0);
+      return;
+    }
+    // SizeChanged height is already CSS/dp — do not add system inset px.
+    setNativeBannerHeight(h);
+    bannerPresent = true;
   });
   void AdMob.addListener(BannerAdPluginEvents.FailedToLoad, (err) => {
     console.warn('[AdMob] banner failed', err);
+    // Plugin destroys the AdView on failure — keep JS state in sync.
+    bannerPresent = false;
+    currentBannerUnit = null;
+    setNativeBannerHeight(0);
     bannerFailUntil = Date.now() + BANNER_FAIL_BACKOFF_MS;
     // Single delayed retry — never storm
     if (bannerRetryTimer) clearTimeout(bannerRetryTimer);
@@ -142,18 +178,34 @@ function bindListeners(): void {
   });
 }
 
+/**
+ * Tear down the native banner.
+ *
+ * Do NOT call hideBanner() before removeBanner(): the plugin posts both to the
+ * UI thread, and hideBanner can NPE on mAdView.pause() if remove already ran
+ * (Play crash: BannerExecutor.lambda$hideBanner$1). removeBanner alone is enough.
+ */
 async function clearNativeBanner(): Promise<void> {
-  if (!isNative || !admobReady) return;
-  try {
-    await withTimeout(AdMob.hideBanner(), ADMOB_OP_TIMEOUT_MS, 'hideBanner');
-  } catch {
-    /* ignore */
+  if (!isNative) {
+    bannerPresent = false;
+    currentBannerUnit = null;
+    setNativeBannerHeight(0);
+    return;
+  }
+  if (!admobReady && !bannerPresent) {
+    bannerPresent = false;
+    currentBannerUnit = null;
+    setNativeBannerHeight(0);
+    return;
   }
   try {
     await withTimeout(AdMob.removeBanner(), ADMOB_OP_TIMEOUT_MS, 'removeBanner');
   } catch {
-    /* ignore */
+    /* ignore — banner may already be gone */
   }
+  bannerPresent = false;
+  currentBannerUnit = null;
+  setNativeBannerHeight(0);
 }
 
 async function showBottomBanner(forceNew = false): Promise<void> {
@@ -161,7 +213,8 @@ async function showBottomBanner(forceNew = false): Promise<void> {
   if (Date.now() < bannerFailUntil) return;
 
   return enqueueBannerOp(async () => {
-    if (fullscreenOpen || bannerBusy) return;
+    if (fullscreenOpen || adsBackgrounded || bannerBusy) return;
+    if (Date.now() < bannerFailUntil) return;
     bannerBusy = true;
     try {
       if (!(await ensureAdMob())) return;
@@ -170,18 +223,24 @@ async function showBottomBanner(forceNew = false): Promise<void> {
         : (currentBannerUnit ?? pickUnit());
       currentBannerUnit = adId;
       await clearNativeBanner();
-      const sys = getSystemInsetsScreen();
+      if (fullscreenOpen || adsBackgrounded) return;
+      // margin 0 under immersive/edge-to-edge — do not pass inset px as AdMob dp.
       await withTimeout(
         AdMob.showBanner({
           adId,
           adSize: BannerAdSize.ADAPTIVE_BANNER,
           position: BannerAdPosition.BOTTOM_CENTER,
-          margin: Math.round(sys.bottom),
+          margin: 0,
           isTesting: false,
         }),
         ADMOB_OP_TIMEOUT_MS,
         'showBanner',
       );
+      bannerPresent = true;
+    } catch (e) {
+      bannerPresent = false;
+      setNativeBannerHeight(0);
+      console.warn('[AdMob] showBanner failed', e);
     } finally {
       bannerBusy = false;
     }
@@ -307,10 +366,39 @@ function clampWebAdsInBanner(root: HTMLElement): void {
   });
 }
 
+function isLocalWebHost(): boolean {
+  if (typeof location === 'undefined') return true;
+  const host = location.hostname;
+  return (
+    location.protocol === 'file:' ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host.startsWith('192.168.') ||
+    host.startsWith('10.') ||
+    host.endsWith('.local')
+  );
+}
+
+function removeWebBanner(): void {
+  if (webBannerEl) {
+    webBannerEl.remove();
+    webBannerEl = null;
+  }
+  document.getElementById('hr-web-banner')?.remove();
+  window.dispatchEvent(new Event('resize'));
+}
+
 function webShowBanner(): void {
   // AdSense must never run inside the native WebView: its anchor/auto frames
   // attach themselves to the top of the viewport and cover the game.
   if (isNative) return;
+  // AdSense cannot serve real ads on localhost / private LAN hosts — never draw
+  // a blank white placeholder box during local browser testing.
+  if (isLocalWebHost()) {
+    removeWebBanner();
+    return;
+  }
   try {
     purgeTopOverlays();
     fullscreenOpen = false;
@@ -332,7 +420,8 @@ function webShowBanner(): void {
       background: '#0d1a12',
       overflow: 'hidden',
       contain: 'strict',
-      display: 'flex',
+      // Stay hidden until AdSense confirms a real filled ad (never show white box).
+      display: 'none',
       alignItems: 'center',
       justifyContent: 'center',
       touchAction: 'auto',
@@ -351,12 +440,35 @@ function webShowBanner(): void {
     pushAd();
     clampWebAdsInBanner(webBannerEl);
 
-    // Re-clamp if AdSense injects oversized nodes
+    const revealIfFilled = () => {
+      if (!webBannerEl) return;
+      const status = ins.getAttribute('data-ad-status');
+      if (status === 'filled') {
+        webBannerEl.style.display = 'flex';
+        clampWebAdsInBanner(webBannerEl);
+        window.dispatchEvent(new Event('resize'));
+      } else if (status === 'unfilled') {
+        removeWebBanner();
+      }
+    };
+
+    // Re-clamp if AdSense injects oversized nodes, and reveal only if filled
     const mo = new MutationObserver(() => {
       if (webBannerEl) clampWebAdsInBanner(webBannerEl);
+      revealIfFilled();
     });
-    mo.observe(webBannerEl, { childList: true, subtree: true });
-    window.setTimeout(() => mo.disconnect(), 8000);
+    mo.observe(webBannerEl, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-ad-status'],
+    });
+    window.setTimeout(() => {
+      mo.disconnect();
+      if (ins.getAttribute('data-ad-status') !== 'filled') {
+        removeWebBanner();
+      }
+    }, 6000);
     window.dispatchEvent(new Event('resize'));
   } catch (e) {
     console.warn('[Ads] web banner', e);
@@ -399,7 +511,22 @@ function bindTopOverlayGuard(): void {
 
 let fullscreenTick: ReturnType<typeof setInterval> | null = null;
 let fullscreenSafety: ReturnType<typeof setTimeout> | null = null;
+let foregroundRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+let finishFullscreenCb: (() => void) | null = null;
 let interstitialDismissHandle: { remove: () => Promise<void> } | null = null;
+let interstitialFailHandle: { remove: () => Promise<void> } | null = null;
+let interstitialReady = false;
+let interstitialPreparing = false;
+
+/** Max wait for an un-preloaded ad at run end (popup still shows if it misses). */
+const GAME_END_PREPARE_TIMEOUT_MS = 6_000;
+/** Minimum gap between automatic end-of-game full-screen ads (rewarded ads bypass it). */
+const AD_COOLDOWN_MS = 30_000;
+let lastInterstitialShownAt = 0;
+const PRELOAD_RETRY_MS = 15_000;
+const PRELOAD_MAX_RETRIES = 3;
+let preloadRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let preloadRetries = 0;
 
 function clearFullscreenTimers(): void {
   if (fullscreenTick) {
@@ -410,69 +537,171 @@ function clearFullscreenTimers(): void {
     clearTimeout(fullscreenSafety);
     fullscreenSafety = null;
   }
+  if (foregroundRecoveryTimer) {
+    clearTimeout(foregroundRecoveryTimer);
+    foregroundRecoveryTimer = null;
+  }
+}
+
+function clearInterstitialListeners(): void {
+  if (interstitialDismissHandle) {
+    void interstitialDismissHandle.remove();
+    interstitialDismissHandle = null;
+  }
+  if (interstitialFailHandle) {
+    void interstitialFailHandle.remove();
+    interstitialFailHandle = null;
+  }
 }
 
 /**
- * Ad break every 2 minutes — native interstitial only.
- *
- * No HTML overlay is ever created: any DOM layer we own can survive a failed
- * ad load and end up covering the HUD. The interstitial is a native window, so
- * the game surface stays untouched underneath it.
+ * Preload a native interstitial in the background using a random interstitial
+ * unit so it can appear immediately on run end or reward clicks.
  */
-function showFullscreenAd(): void {
-  if (fullscreenOpen || adsBackgrounded) return;
+export function preloadInterstitial(): void {
+  if (!isNative || adsBackgrounded || admobInitFailed) return;
+  if (interstitialReady || interstitialPreparing) return;
+
+  interstitialPreparing = true;
+  void (async () => {
+    try {
+      if (!(await ensureAdMob())) return;
+      const adId = pickInterstitialUnit(lastInterstitialUnit ?? undefined);
+      await withTimeout(
+        AdMob.prepareInterstitial({ adId, isTesting: false }),
+        ADMOB_PREPARE_TIMEOUT_MS,
+        'prepareInterstitial',
+      );
+      interstitialReady = true;
+      preloadRetries = 0;
+    } catch (e) {
+      interstitialReady = false;
+      console.warn('[AdMob] preload interstitial failed', e);
+      schedulePreloadRetry();
+    } finally {
+      interstitialPreparing = false;
+    }
+  })();
+}
+
+/** Try again a few times after a failed preload so an ad is usually ready at run end. */
+function schedulePreloadRetry(): void {
+  if (preloadRetryTimer || preloadRetries >= PRELOAD_MAX_RETRIES) return;
+  preloadRetries += 1;
+  preloadRetryTimer = setTimeout(() => {
+    preloadRetryTimer = null;
+    preloadInterstitial();
+  }, PRELOAD_RETRY_MS);
+}
+
+/**
+ * Show a native full-screen interstitial and resolve once dismissed (or on
+ * failure/timeout so the player is never trapped).
+ */
+function presentInterstitial(prepareTimeoutMs: number, force = false): Promise<void> {
+  if (fullscreenOpen || adsBackgrounded || !isNative) {
+    return Promise.resolve();
+  }
+  // Automatic ads respect the cooldown; player-requested ads (force) always play.
+  if (!force && Date.now() - lastInterstitialShownAt < AD_COOLDOWN_MS) {
+    return Promise.resolve();
+  }
   purgeTopOverlays();
-  if (!isNative) return;
 
   fullscreenOpen = true;
   clearFullscreenTimers();
 
   const pausedKeys = pauseGameSafely();
 
-  let closed = false;
-  const finish = () => {
-    if (closed) return;
-    closed = true;
-    clearFullscreenTimers();
-    if (interstitialDismissHandle) {
-      void interstitialDismissHandle.remove();
-      interstitialDismissHandle = null;
-    }
-    fullscreenOpen = false;
-    resumeGameSafely(pausedKeys);
-    purgeTopOverlays();
-    void enqueueBannerOp(async () => {
-      await clearNativeBanner();
-      bannerBusy = false;
-      // showBottomBanner checks fullscreenOpen — already false
-      void showBottomBanner(true);
-    });
-  };
+  return new Promise<void>((resolve) => {
+    let closed = false;
+    const finish = () => {
+      if (closed) return;
+      closed = true;
+      finishFullscreenCb = null;
+      clearFullscreenTimers();
+      clearInterstitialListeners();
+      fullscreenOpen = false;
+      resumeGameSafely(pausedKeys);
+      purgeTopOverlays();
+      void enqueueBannerOp(async () => {
+        bannerBusy = false;
+        await clearNativeBanner();
+      }).then(() => {
+        // showBottomBanner enqueues its own op — never nest inside the clear op
+        void showBottomBanner(true);
+      });
+      preloadInterstitial();
+      resolve();
+    };
+    finishFullscreenCb = finish;
 
-  fullscreenSafety = setTimeout(finish, FULLSCREEN_MAX_SEC * 1000);
+    fullscreenSafety = setTimeout(finish, FULLSCREEN_MAX_SEC * 1000);
 
-  void (async () => {
-    try {
-      if (!(await ensureAdMob())) {
-        finish();
-        return;
-      }
-      interstitialDismissHandle = await AdMob.addListener(
-        InterstitialAdPluginEvents.Dismissed,
-        () => {
+    void (async () => {
+      try {
+        if (!(await ensureAdMob())) {
           finish();
-        },
-      );
-      await withTimeout(
-        AdMob.prepareInterstitial({ adId: pickUnit(), isTesting: false }),
-        ADMOB_OP_TIMEOUT_MS,
-        'prepareInterstitial',
-      );
-      await withTimeout(AdMob.showInterstitial(), ADMOB_OP_TIMEOUT_MS, 'showInterstitial');
-    } catch {
-      finish();
-    }
-  })();
+          return;
+        }
+        if (!interstitialReady) {
+          interstitialPreparing = true;
+          try {
+            const firstUnit = pickInterstitialUnit(lastInterstitialUnit ?? undefined);
+            try {
+              await withTimeout(
+                AdMob.prepareInterstitial({ adId: firstUnit, isTesting: false }),
+                prepareTimeoutMs,
+                'prepareInterstitial',
+              );
+              interstitialReady = true;
+            } catch {
+              // Retry once with a different random interstitial unit before giving up
+              const fallbackUnit = pickInterstitialUnit(firstUnit);
+              await withTimeout(
+                AdMob.prepareInterstitial({ adId: fallbackUnit, isTesting: false }),
+                Math.min(prepareTimeoutMs, 6_000),
+                'prepareInterstitial:fallback',
+              );
+              interstitialReady = true;
+            }
+          } finally {
+            interstitialPreparing = false;
+          }
+        }
+        interstitialDismissHandle = await AdMob.addListener(
+          InterstitialAdPluginEvents.Dismissed,
+          () => {
+            finish();
+          },
+        );
+        interstitialFailHandle = await AdMob.addListener(
+          InterstitialAdPluginEvents.FailedToShow,
+          () => {
+            finish();
+          },
+        );
+        interstitialReady = false;
+        await withTimeout(
+          AdMob.showInterstitial(),
+          ADMOB_SHOW_INTERSTITIAL_TIMEOUT_MS,
+          'showInterstitial',
+        );
+        lastInterstitialShownAt = Date.now();
+      } catch {
+        interstitialReady = false;
+        finish();
+      }
+    })();
+  });
+}
+
+/**
+ * Show a full-screen interstitial right when a run ends, before Results.
+ * Uses a short prepare cap if not already preloaded so Results never hangs.
+ */
+export async function showGameEndAd(force = false): Promise<void> {
+  await presentInterstitial(GAME_END_PREPARE_TIMEOUT_MS, force);
 }
 
 /* ─── Public API ───────────────────────────────────────────────────────── */
@@ -483,6 +712,7 @@ export async function initBanner(): Promise<void> {
     if (isNative) {
       await ensureAdMob();
       void showBottomBanner(true);
+      preloadInterstitial();
       if (!bannerRotateTimer) {
         bannerRotateTimer = setInterval(() => {
           if (!fullscreenOpen && !bannerBusy && Date.now() >= bannerFailUntil) {
@@ -498,33 +728,16 @@ export async function initBanner(): Promise<void> {
   }
 }
 
+/**
+ * Timed mid-game interstitials are intentionally disabled.
+ * Full-screen ads are shown only after game end (`showGameEndAd`) or when
+ * the user explicitly requests a rewarded ad (`showRewardedAd`).
+ */
 export function startInterstitialLoop(): void {
-  // Full-screen ad breaks only on native (AdMob).
-  // In browser they produce a giant black overlay + broken AdSense fills.
-  if (!isNative) return;
-  if (interstitialTimer) return;
-
-  const schedule = () => {
-    interstitialTimer = setTimeout(() => {
-      try {
-        showFullscreenAd();
-      } catch (e) {
-        console.warn('[Ads] fullscreen', e);
-        fullscreenOpen = false;
-        document.getElementById('hr-fullscreen-ad')?.remove();
-      }
-      interstitialTimer = null;
-      schedule();
-    }, INTERSTITIAL_INTERVAL_MS);
-  };
-  schedule();
+  // No-op: never interrupt active gameplay with timed full-screen ads.
 }
 
 export function stopInterstitialLoop(): void {
-  if (interstitialTimer) {
-    clearTimeout(interstitialTimer);
-    interstitialTimer = null;
-  }
   if (bannerRotateTimer) {
     clearInterval(bannerRotateTimer);
     bannerRotateTimer = null;
@@ -533,7 +746,10 @@ export function stopInterstitialLoop(): void {
     clearTimeout(bannerRetryTimer);
     bannerRetryTimer = null;
   }
-  clearFullscreenTimers();
+  // Never kill fullscreenSafety while an interstitial is open (AdActivity triggers onPause!)
+  if (!fullscreenOpen) {
+    clearFullscreenTimers();
+  }
 }
 
 export function rotateBanner(): void {
@@ -542,17 +758,52 @@ export function rotateBanner(): void {
   else webShowBanner();
 }
 
+/**
+ * Show a rewarded-style full-screen ad for Revive or 2x Coins using a random
+ * interstitial ad unit. On web/localhost or if unavailable, resolves cleanly
+ * so the player is never blocked.
+ */
+export async function showRewardedAd(): Promise<boolean> {
+  if (!isNative) return true;
+  try {
+    // Player asked for this ad (Revive / 2X Coins): always show it with a random unit.
+    await presentInterstitial(REWARDED_PREPARE_TIMEOUT_MS, true);
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 /** Drop AdMob views when the app is not visible so bitmap memory can fall. */
 export async function setAdsForeground(active: boolean): Promise<void> {
   adsBackgrounded = !active;
   purgeTopOverlays();
   if (!active) {
     stopInterstitialLoop();
-    if (isNative) await clearNativeBanner();
-    else document.getElementById('hr-web-banner')?.remove();
+    if (isNative) {
+      // Must go through the same queue as show/clear — concurrent remove vs
+      // hide/show is what triggers BannerExecutor hideBanner NPEs.
+      await enqueueBannerOp(async () => {
+        await clearNativeBanner();
+      });
+    } else {
+      document.getElementById('hr-web-banner')?.remove();
+      webBannerEl = null;
+    }
     return;
   }
   if (isNative) {
+    // If we just returned to foreground and fullscreenOpen is still set,
+    // arm a short recovery watchdog so a missed Dismissed event can never freeze the game.
+    if (fullscreenOpen && finishFullscreenCb) {
+      if (foregroundRecoveryTimer) clearTimeout(foregroundRecoveryTimer);
+      foregroundRecoveryTimer = setTimeout(() => {
+        foregroundRecoveryTimer = null;
+        if (fullscreenOpen && finishFullscreenCb) {
+          finishFullscreenCb();
+        }
+      }, 1500);
+    }
     void showBottomBanner(false);
     if (!bannerRotateTimer) {
       bannerRotateTimer = setInterval(() => {
@@ -564,5 +815,4 @@ export async function setAdsForeground(active: boolean): Promise<void> {
   } else {
     webShowBanner();
   }
-  startInterstitialLoop();
 }

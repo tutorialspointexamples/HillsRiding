@@ -1,4 +1,4 @@
-export type UpgradeKind = 'engine' | 'tires' | 'suspension' | 'awd';
+export type UpgradeKind = 'engine' | 'tires' | 'suspension' | 'awd' | 'nitro';
 
 export const MAX_UPGRADE_LEVEL = 12;
 
@@ -7,6 +7,7 @@ export const UPGRADE_BASE_COST: Record<UpgradeKind, number> = {
   tires: 70,
   suspension: 65,
   awd: 120,
+  nitro: 95,
 };
 
 export const UPGRADE_LABELS: Record<UpgradeKind, string> = {
@@ -14,6 +15,7 @@ export const UPGRADE_LABELS: Record<UpgradeKind, string> = {
   tires: 'Tires',
   suspension: 'Suspension',
   awd: '4WD',
+  nitro: 'Nitro',
 };
 
 export function upgradeCost(kind: UpgradeKind, level: number): number {
@@ -46,4 +48,17 @@ export function awdUnlocked(level: number): boolean {
 
 export function awdTorqueShare(level: number): number {
   return Math.min(1, 0.35 + level * 0.06);
+}
+
+/** Nitro Tank upgrade: increases starting charge, recharge gain, and lowers drain rate. */
+export function nitroMult(level: number): {
+  start: number;
+  drainMult: number;
+  gainMult: number;
+} {
+  return {
+    start: Math.min(100, 40 + level * 5),
+    drainMult: Math.max(0.55, 1 - level * 0.035),
+    gainMult: 1 + level * 0.08,
+  };
 }

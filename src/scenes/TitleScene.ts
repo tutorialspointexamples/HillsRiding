@@ -8,13 +8,25 @@ import { Theme } from '../ui/theme';
 import { addChip, addPill } from '../ui/widgets';
 import { getVehicle } from '../data/vehicles';
 import { createVehicleArt } from '../game/VehicleVisual';
+import { getPaint } from '../data/paints';
+import {
+  canClaimDaily,
+  ensureActiveMissions,
+  nextDailyReward,
+  todayKey,
+} from '../systems/MissionSystem';
+import { countClaimableTrophies, getDriverRank } from '../systems/TrophySystem';
+import { getTodayEvent } from '../data/dailyEvents';
 
 export class TitleScene extends Phaser.Scene {
+  private launching = false;
+
   constructor() {
     super('Title');
   }
 
   create(): void {
+    this.launching = false;
     const ui = getUiLayout(this);
     const { width, height, compact, font } = ui;
     const left = ui.contentLeft;
@@ -23,7 +35,7 @@ export class TitleScene extends Phaser.Scene {
     const bottom = ui.contentBottom;
     const save = getSaveSync();
     if (!save.difficulty) save.difficulty = 'normal';
-    if (save.autoDrive === undefined) save.autoDrive = true;
+    if (save.autoDrive === undefined) save.autoDrive = false;
     audioBus.resume();
     audioBus.setMuted(save.muted, save.musicMuted);
 
@@ -63,14 +75,26 @@ export class TitleScene extends Phaser.Scene {
     hills.fillPath();
 
     const def = getVehicle(save.selectedVehicleId);
+    const paint = getPaint(save.vehicles[def.id]?.paintId);
+    const paintOverride =
+      paint.color !== null && paint.accent !== null
+        ? { color: paint.color, accent: paint.accent }
+        : undefined;
     const hillY =
       height * 0.7 +
       Math.sin(width * 0.68 * 0.012) * 28 +
       Math.sin(width * 0.68 * 0.004) * 36;
     const heroX = left + ui.contentWidth * 0.72;
-    const art = createVehicleArt(this, def, heroX, hillY - 28, compact ? 1.15 : 1.45);
+    const art = createVehicleArt(
+      this,
+      def,
+      heroX,
+      hillY - 28,
+      compact ? 1.15 : 1.45,
+      paintOverride,
+    );
     art.body.setDepth(8);
-    art.wheels.forEach((w) => w.setDepth(7));
+    art.wheels.forEach((w) => w.setDepth(9));
     this.tweens.add({
       targets: [art.body, ...art.wheels],
       y: '-=6',
@@ -92,36 +116,84 @@ export class TitleScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    addChip(this, colX, logoY + (compact ? 36 : 48), formatCoins(save.coins), {
-      fontSize: font(16),
-    });
+    const rank = getDriverRank(save.xp);
+    addChip(
+      this,
+      colX,
+      logoY + (compact ? 34 : 46),
+      `${formatCoins(save.coins)}  ·  LV ${rank.level} ${rank.title}`,
+      {
+        fontSize: font(14),
+      },
+    );
 
-    const playY = logoY + (compact ? 86 : 108);
-    const step = compact ? 48 : 58;
+    const goScene = (key: string, data?: object) => {
+      if (this.launching) return;
+      this.launching = true;
+      audioBus.resume();
+      audioBus.playClick();
+      this.scene.start(key, data);
+    };
+
+    const playY = logoY + (compact ? 74 : 92);
+    const hasContinue = (save.runs ?? 0) > 0;
+    const step = compact ? (hasContinue ? 40 : 46) : hasContinue ? 46 : 52;
     addPill(this, colX, playY, 'PLAY', {
       tone: 'primary',
-      fontSize: font(compact ? 20 : 24),
+      fontSize: font(compact ? 19 : 22),
       minWidth: 180,
-      onClick: () => {
-        audioBus.resume();
-        audioBus.playClick();
-        this.scene.start('StageSelect');
-      },
+      onClick: () => goScene('StageSelect'),
     });
     let nextY = playY + step;
-    if ((save.runs ?? 0) > 0) {
+    // AI Rival Cups + Trophies row (laid out from real pill widths so they never overlap)
+    const claimable = countClaimableTrophies(save);
+    const rowGap = 10;
+    const cupsBtn = addPill(this, colX, nextY, 'CUPS', {
+      tone: 'secondary',
+      fontSize: font(compact ? 13 : 15),
+      minWidth: 86,
+      onClick: () => goScene('CupSelect'),
+    });
+    const trophyBtn = addPill(
+      this,
+      colX,
+      nextY,
+      claimable > 0 ? `TROPHIES (${claimable})` : 'TROPHIES',
+      {
+        tone: claimable > 0 ? 'primary' : 'secondary',
+        fontSize: font(compact ? 12 : 13),
+        minWidth: 96,
+        onClick: () => goScene('Trophies'),
+      },
+    );
+    {
+      const w1 = cupsBtn.container.width;
+      const w2 = trophyBtn.container.width;
+      const total = w1 + rowGap + w2;
+      const startX = Math.max(left + 4, colX - total / 2);
+      cupsBtn.container.setX(startX + w1 / 2);
+      trophyBtn.container.setX(startX + w1 + rowGap + w2 / 2);
+    }
+    if (claimable > 0) {
+      this.tweens.add({
+        targets: trophyBtn.container,
+        scale: 1.05,
+        duration: 540,
+        yoyo: true,
+        repeat: -1,
+      });
+    }
+    nextY += step;
+    if (hasContinue) {
       addPill(this, colX, nextY, 'CONTINUE', {
         tone: 'secondary',
         fontSize: font(compact ? 15 : 17),
         minWidth: 160,
-        onClick: () => {
-          audioBus.resume();
-          audioBus.playClick();
-          this.scene.start('Race', {
+        onClick: () =>
+          goScene('Race', {
             vehicleId: save.selectedVehicleId,
             stageId: save.selectedStageId,
-          });
-        },
+          }),
       });
       nextY += step;
     }
@@ -129,10 +201,111 @@ export class TitleScene extends Phaser.Scene {
       tone: 'secondary',
       fontSize: font(compact ? 16 : 18),
       minWidth: 160,
-      onClick: () => {
-        audioBus.playClick();
-        this.scene.start('Garage');
+      onClick: () => goScene('Garage'),
+    });
+    nextY += step;
+
+    // Daily Reward Chest + Daily Featured Event row (real widths, zero overlap)
+    const dailyReady = canClaimDaily(save.lastDailyClaim);
+    const dailyInfo = nextDailyReward(save.dailyStreak);
+    const ev = getTodayEvent();
+    const dailyBtn = addPill(
+      this,
+      colX,
+      nextY,
+      dailyReady ? `CHEST +${dailyInfo.coins}` : `DAY ${Math.max(1, save.dailyStreak)} OK`,
+      {
+        tone: dailyReady ? 'primary' : 'ghost',
+        fontSize: font(compact ? 11 : 12),
+        minWidth: 92,
+        enabled: dailyReady,
+        onClick: () => {
+          if (!canClaimDaily(save.lastDailyClaim)) return;
+          const info = nextDailyReward(save.dailyStreak);
+          save.coins += info.coins;
+          save.dailyStreak = (save.dailyStreak ?? 0) + 1;
+          save.lastDailyClaim = todayKey();
+          void saveGame(save);
+          audioBus.playMilestone();
+          this.scene.restart();
+        },
       },
+    );
+    const eventBtn = addPill(this, colX, nextY, `EVENT: ${ev.modifier.short}`, {
+      tone: 'primary',
+      fontSize: font(compact ? 11 : 12),
+      minWidth: 100,
+      onClick: () =>
+        goScene('Race', {
+          vehicleId: ev.vehicleId,
+          stageId: ev.stageId,
+          mode: 'daily',
+          dailyModifier: ev.modifier.id,
+        }),
+    });
+    {
+      const w1 = dailyBtn.container.width;
+      const w2 = eventBtn.container.width;
+      const total = w1 + rowGap + w2;
+      const startX = Math.max(left + 4, colX - total / 2);
+      dailyBtn.container.setX(startX + w1 / 2);
+      eventBtn.container.setX(startX + w1 + rowGap + w2 / 2);
+    }
+    if (dailyReady) {
+      this.tweens.add({
+        targets: dailyBtn.container,
+        scale: 1.05,
+        duration: 550,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
+    // Compact Active Missions card along the bottom-center/right
+    const missions = ensureActiveMissions(save.missions);
+    const mW = Math.min(280, ui.contentWidth * 0.42);
+    const mH = compact ? 74 : 84;
+    const mX = Math.min(right - mW / 2 - 4, heroX);
+    const mY = bottom - mH / 2 - 6;
+    const mPanel = this.add.graphics().setDepth(20);
+    mPanel.fillStyle(0x102016, 0.84);
+    mPanel.fillRoundedRect(mX - mW / 2, mY - mH / 2, mW, mH, 12);
+    mPanel.lineStyle(1.5, 0xffd54f, 0.45);
+    mPanel.strokeRoundedRect(mX - mW / 2, mY - mH / 2, mW, mH, 12);
+
+    this.add
+      .text(mX - mW / 2 + 10, mY - mH / 2 + 6, 'MISSIONS', {
+        fontFamily: Theme.fontUi,
+        fontSize: `${font(11)}px`,
+        color: Theme.goldCss,
+      })
+      .setOrigin(0, 0)
+      .setDepth(21);
+
+    missions.forEach((m, idx) => {
+      const ly = mY - mH / 2 + 23 + idx * (compact ? 16 : 19);
+      this.add
+        .text(
+          mX - mW / 2 + 10,
+          ly,
+          `${m.label} (${Math.min(m.progress, m.target)}/${m.target})`,
+          {
+            fontFamily: Theme.fontBody,
+            fontSize: `${font(11)}px`,
+            color: '#e8f5e9',
+          },
+        )
+        .setOrigin(0, 0)
+        .setDepth(21);
+      this.add
+        .text(mX + mW / 2 - 10, ly, `+${m.reward}`, {
+          fontFamily: Theme.fontUi,
+          fontSize: `${font(11)}px`,
+          color: Theme.goldCss,
+        })
+        .setOrigin(1, 0)
+        .setDepth(21);
     });
 
     const diff = getDifficulty(save.difficulty);
@@ -159,13 +332,13 @@ export class TitleScene extends Phaser.Scene {
       this,
       toggleX,
       toggleTop + 48,
-      save.autoDrive !== false ? 'AUTO ON' : 'AUTO OFF',
+      save.autoDrive === true ? 'AUTO ON' : 'AUTO OFF',
       {
         tone: 'ghost',
         fontSize: font(13),
         minWidth: 130,
         onClick: () => {
-          save.autoDrive = !(save.autoDrive !== false);
+          save.autoDrive = !save.autoDrive;
           void saveGame(save);
           driveBtn.setLabel(save.autoDrive ? 'AUTO ON' : 'AUTO OFF');
           audioBus.playClick();
@@ -214,7 +387,9 @@ export class TitleScene extends Phaser.Scene {
       },
     });
 
-    this.add
+    let resetArmed = false;
+    let resetTimer: number | null = null;
+    const resetText = this.add
       .text(right, top + 2, 'Reset Save', {
         fontFamily: Theme.fontBody,
         fontSize: `${font(12)}px`,
@@ -223,6 +398,20 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(1, 0)
       .setInteractive({ useHandCursor: true })
       .on('pointerdown', async () => {
+        if (!resetArmed) {
+          resetArmed = true;
+          resetText.setText('Tap again to reset').setColor('#d32f2f');
+          if (resetTimer) window.clearTimeout(resetTimer);
+          resetTimer = window.setTimeout(() => {
+            resetArmed = false;
+            if (resetText.scene) {
+              resetText.setText('Reset Save').setColor('#12201899');
+            }
+          }, 3000);
+          audioBus.playClick();
+          return;
+        }
+        if (resetTimer) window.clearTimeout(resetTimer);
         await resetSave();
         audioBus.playClick();
         this.scene.restart();

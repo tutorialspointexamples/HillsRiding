@@ -85,13 +85,14 @@ export function setNativeBannerHeight(px: number): void {
 export function getBannerHeightScreen(): number {
   if (typeof document !== 'undefined') {
     const el = document.getElementById('hr-web-banner');
-    if (el) {
+    if (el && getComputedStyle(el).display !== 'none') {
       const h = el.getBoundingClientRect().height;
       if (h > 20) return Math.min(160, h);
     }
   }
-  if (nativeBannerPx > 0) return nativeBannerPx;
-  return BANNER_CLEARANCE_PX;
+  // Only reserve space when a real native AdMob banner has reported a height.
+  // Never reserve a static placeholder strip when no ad is loaded.
+  return nativeBannerPx > 0 ? nativeBannerPx : 0;
 }
 
 /** Playfield box in CSS pixels: full window minus only the footer ad strip. */
@@ -166,12 +167,15 @@ export function getPedalLayout(scene: Phaser.Scene): {
   bottom: number;
   btnR: number;
   jumpR: number;
+  nitroR: number;
   brakeX: number;
   brakeY: number;
   gasX: number;
   gasY: number;
   jumpX: number;
   jumpY: number;
+  nitroX: number;
+  nitroY: number;
   hintY: number;
 } {
   const ui = getUiLayout(scene);
@@ -183,20 +187,28 @@ export function getPedalLayout(scene: Phaser.Scene): {
   );
   const btnR = Math.max(48, maxR);
   const jumpR = Math.max(40, Math.min(btnR * 0.78, h * 0.12));
+  const nitroR = Math.max(36, Math.min(btnR * 0.72, h * 0.11));
   const bottom = ui.bottomSafe;
   const side = Math.max(ui.leftSafe, ui.pad);
   const sideR = Math.max(ui.rightSafe, ui.pad);
+  const brakeX = side + btnR;
+  const brakeY = h - bottom - btnR;
   return {
     pad: side,
     bottom,
     btnR,
     jumpR,
-    brakeX: side + btnR,
-    brakeY: h - bottom - btnR,
+    nitroR,
+    brakeX,
+    brakeY,
     gasX: ui.width - sideR - btnR,
     gasY: h - bottom - btnR,
-    jumpX: ui.width - sideR - btnR * 2.35,
-    jumpY: h - bottom - jumpR - Math.max(6, btnR * 0.15),
+    // Keep JUMP clear of the GAS circle (was 2.35 — gas hit stole most taps).
+    jumpX: ui.width - sideR - btnR * 3.15,
+    jumpY: h - bottom - jumpR - Math.max(14, btnR * 0.35),
+    // Compact NITRO button above BRAKE on the left — clamped inside viewport.
+    nitroX: brakeX,
+    nitroY: Math.max(ui.topSafe + 90, brakeY - btnR - nitroR - 12),
     hintY: h - bottom - 4,
   };
 }

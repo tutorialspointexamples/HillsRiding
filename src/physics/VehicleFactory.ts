@@ -8,7 +8,8 @@ import {
   tiresMult,
   suspensionMult,
 } from '../data/upgrades';
-import { createVehicleArt } from '../game/VehicleVisual';
+import { createVehicleArt, type PaintOverride } from '../game/VehicleVisual';
+import { getPaint } from '../data/paints';
 
 export interface VehicleRuntime {
   chassis: MatterJS.BodyType;
@@ -63,7 +64,12 @@ export function createVehicle(
   matter.body.setAngularVelocity(chassis, 0);
   matter.body.setAngle(chassis, 0);
 
-  const art = createVehicleArt(scene, def, x, chassisY, 1);
+  const paint = getPaint(progress.paintId);
+  const paintOverride: PaintOverride | undefined =
+    paint.color !== null && paint.accent !== null
+      ? { color: paint.color, accent: paint.accent }
+      : undefined;
+  const art = createVehicleArt(scene, def, x, chassisY, 1, paintOverride);
   // Race positions wheels each frame — clear garage preview offsets
   art.wheels[0].setPosition(x, chassisY);
   art.wheels[1].setPosition(x, chassisY);
@@ -84,6 +90,10 @@ export function createVehicle(
   };
 }
 
+/** Max visual suspension travel (px) so wheels never clip up into the cab. */
+const WHEEL_SUSP_UP = 4;
+const WHEEL_SUSP_DOWN = 6;
+
 export function syncVehicleVisuals(
   v: VehicleRuntime,
   heightAt: (x: number) => number,
@@ -97,13 +107,21 @@ export function syncVehicleVisuals(
 
   for (let i = 0; i < 2; i++) {
     const off = v.wheelOffsets[i];
-    let wx = c.position.x + off.x * cos - off.y * sin;
-    let wy = c.position.y + off.x * sin + off.y * cos;
+    // Rigid axle world position — wheels stay under the chassis.
+    const axleX = c.position.x + off.x * cos - off.y * sin;
+    const axleY = c.position.y + off.x * sin + off.y * cos;
 
-    const ground = heightAt(wx);
-    const targetY = ground - v.def.wheelRadius;
-    if (v.grounded[i] || wy > targetY - 8) {
-      wy = targetY;
+    let wx = axleX;
+    let wy = axleY;
+
+    // Grounded: gentle suspension travel toward terrain without jamming into body.
+    if (v.grounded[i]) {
+      const targetY = heightAt(axleX) - v.def.wheelRadius;
+      const dy = Math.max(
+        -WHEEL_SUSP_UP,
+        Math.min(WHEEL_SUSP_DOWN, targetY - axleY),
+      );
+      wy = axleY + dy;
     }
 
     v.wheelSprites[i].setPosition(wx, wy);
@@ -130,9 +148,9 @@ export function computeDriveStats(def: VehicleDef, progress: VehicleProgress) {
     : 0;
   const layout = def.drive === 'fwd' ? 1.05 : def.drive === 'awd' ? 1.12 : 1;
   return {
-    accel: (2.6 + def.baseTorque * 11) * eng.torque * layout,
-    maxSpeed: (4.6 + def.maxSpeed * 6.5) * eng.speed,
-    reverseSpeed: (def.drive === 'rwd' ? 2.8 : 2.3) * eng.speed,
+    accel: (2.1 + def.baseTorque * 8.5) * (1 + (eng.torque - 1) * 0.55) * layout,
+    maxSpeed: (3.8 + def.maxSpeed * 4.4) * (1 + (eng.speed - 1) * 0.65),
+    reverseSpeed: (def.drive === 'rwd' ? 2.4 : 2.1) * (1 + (eng.speed - 1) * 0.5),
     tireF,
     airControl: def.airControl * 1.15,
     downforce: def.downforce,

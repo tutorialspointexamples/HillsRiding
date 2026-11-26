@@ -3,6 +3,16 @@ import { VEHICLES } from '../data/vehicles';
 import { STAGES } from '../data/stages';
 import type { UpgradeKind } from '../data/upgrades';
 import type { DifficultyId } from '../data/difficulty';
+import type { TuningPartId } from '../data/parts';
+import type { ExhaustTrailId } from '../data/trails';
+import { ensureActiveMissions, type MissionState } from './MissionSystem';
+
+export interface GhostSample {
+  t: number;
+  x: number;
+  y: number;
+  a: number;
+}
 
 export interface VehicleProgress {
   owned: boolean;
@@ -10,6 +20,10 @@ export interface VehicleProgress {
   tires: number;
   suspension: number;
   awd: number;
+  nitro: number;
+  paintId?: string;
+  partId?: TuningPartId;
+  trailId?: ExhaustTrailId;
 }
 
 export interface SaveData {
@@ -19,11 +33,28 @@ export interface SaveData {
   difficulty: DifficultyId;
   vehicles: Record<string, VehicleProgress>;
   ownedStages: string[];
+  ownedPaints: string[];
+  ownedParts: string[];
+  ownedTrails: string[];
   bestDistance: Record<string, number>;
+  bestGhost: Record<string, GhostSample[]>;
+  missions: MissionState[];
+  dailyStreak: number;
+  lastDailyClaim: string;
+  dailyEventClaimed: Record<string, string[]>;
+  bossesDefeated: string[];
+  xp: number;
+  totalFlips: number;
+  totalCrates: number;
+  cupsWon: number;
+  cupTrophies: Record<string, number>;
+  claimedTrophies: string[];
   muted: boolean;
   musicMuted: boolean;
-  /** Mobile auto-accelerate (default on). */
+  /** Mobile auto-accelerate (default off). */
   autoDrive: boolean;
+  /** One-time migration flag to default existing saves to Auto-Drive OFF in v30. */
+  autoDriveDefaultV30?: boolean;
   tutorialDone: boolean;
   totalDistance: number;
   runs: number;
@@ -38,6 +69,10 @@ function defaultVehicles(): Record<string, VehicleProgress> {
       tires: 0,
       suspension: 0,
       awd: 0,
+      nitro: 0,
+      paintId: 'stock',
+      partId: 'none',
+      trailId: 'classic',
     };
   }
   return out;
@@ -51,10 +86,26 @@ export function createDefaultSave(): SaveData {
     difficulty: 'normal',
     vehicles: defaultVehicles(),
     ownedStages: STAGES.map((s) => s.id),
+    ownedPaints: ['stock'],
+    ownedParts: ['none'],
+    ownedTrails: ['classic'],
     bestDistance: {},
+    bestGhost: {},
+    missions: ensureActiveMissions(),
+    dailyStreak: 0,
+    lastDailyClaim: '',
+    dailyEventClaimed: {},
+    bossesDefeated: [],
+    xp: 0,
+    totalFlips: 0,
+    totalCrates: 0,
+    cupsWon: 0,
+    cupTrophies: {},
+    claimedTrophies: [],
     muted: false,
     musicMuted: false,
-    autoDrive: true,
+    autoDrive: false,
+    autoDriveDefaultV30: true,
     tutorialDone: false,
     totalDistance: 0,
     runs: 0,
@@ -65,6 +116,7 @@ const SAVE_KEY = 'hills_riding_save_v2';
 
 let cache: SaveData | null = null;
 let useNative = true;
+let prefWriteChain: Promise<void> = Promise.resolve();
 
 function saveScore(s: SaveData): number {
   return (s.coins ?? 0) + (s.totalDistance ?? 0) + (s.runs ?? 0) * 100;
@@ -111,11 +163,12 @@ export async function saveGame(data?: SaveData): Promise<void> {
     /* ignore */
   }
   if (useNative) {
-    try {
-      await Preferences.set({ key: SAVE_KEY, value: json });
-    } catch {
-      useNative = false;
-    }
+    prefWriteChain = prefWriteChain
+      .then(() => Preferences.set({ key: SAVE_KEY, value: json }))
+      .catch(() => {
+        useNative = false;
+      });
+    await prefWriteChain;
   }
 }
 
@@ -135,9 +188,16 @@ function migrate(data: SaveData): SaveData {
         tires: 0,
         suspension: 0,
         awd: 0,
+        nitro: 0,
+        paintId: 'stock',
+        partId: 'none',
       };
     } else {
       vehicles[v.id].owned = true;
+      vehicles[v.id].nitro = vehicles[v.id].nitro ?? 0;
+      vehicles[v.id].paintId = vehicles[v.id].paintId ?? 'stock';
+      vehicles[v.id].partId = vehicles[v.id].partId ?? 'none';
+      vehicles[v.id].trailId = vehicles[v.id].trailId ?? 'classic';
     }
   }
   const validIds = new Set(STAGES.map((s) => s.id));
@@ -154,6 +214,15 @@ function migrate(data: SaveData): SaveData {
   }
   let selectedStageId = data.selectedStageId ?? base.selectedStageId;
   if (!validIds.has(selectedStageId)) selectedStageId = base.selectedStageId;
+  const ownedPaints = Array.isArray(data.ownedPaints)
+    ? Array.from(new Set(['stock', ...data.ownedPaints]))
+    : ['stock'];
+  const ownedParts = Array.isArray(data.ownedParts)
+    ? Array.from(new Set(['none', ...data.ownedParts]))
+    : ['none'];
+  const ownedTrails = Array.isArray(data.ownedTrails)
+    ? Array.from(new Set(['classic', ...data.ownedTrails]))
+    : ['classic'];
   return {
     ...base,
     ...data,
@@ -161,8 +230,24 @@ function migrate(data: SaveData): SaveData {
     selectedStageId,
     vehicles,
     ownedStages: [...owned],
+    ownedPaints,
+    ownedParts,
+    ownedTrails,
     bestDistance: best,
-    autoDrive: data.autoDrive !== false,
+    bestGhost: data.bestGhost ?? {},
+    missions: ensureActiveMissions(data.missions),
+    dailyStreak: data.dailyStreak ?? 0,
+    lastDailyClaim: data.lastDailyClaim ?? '',
+    dailyEventClaimed: data.dailyEventClaimed ?? {},
+    bossesDefeated: Array.isArray(data.bossesDefeated) ? data.bossesDefeated : [],
+    xp: data.xp ?? 0,
+    totalFlips: data.totalFlips ?? 0,
+    totalCrates: data.totalCrates ?? 0,
+    cupsWon: data.cupsWon ?? 0,
+    cupTrophies: data.cupTrophies ?? {},
+    claimedTrophies: Array.isArray(data.claimedTrophies) ? data.claimedTrophies : [],
+    autoDrive: data.autoDriveDefaultV30 ? data.autoDrive === true : false,
+    autoDriveDefaultV30: true,
   };
 }
 

@@ -57,3 +57,6 @@ android/app/src/main/assets/capacitor.plugins.json
 .DS_Store
 *.local.txt
 
+
+android/local-m2/
+

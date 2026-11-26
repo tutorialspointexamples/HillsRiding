@@ -7,6 +7,8 @@ import { StageSelectScene } from '../scenes/StageSelectScene';
 import { RaceScene } from '../scenes/RaceScene';
 import { ResultsScene } from '../scenes/ResultsScene';
 import { LegalScene } from '../scenes/LegalScene';
+import { CupSelectScene } from '../scenes/CupSelectScene';
+import { TrophyScene } from '../scenes/TrophyScene';
 import { resolveGameSize, DESIGN_WIDTH, DESIGN_HEIGHT } from '../ui/layout';
 
 export const GAME_WIDTH = DESIGN_WIDTH;
@@ -51,6 +53,8 @@ export function createGameConfig(): Phaser.Types.Core.GameConfig {
       TitleScene,
       GarageScene,
       StageSelectScene,
+      CupSelectScene,
+      TrophyScene,
       RaceScene,
       ResultsScene,
       LegalScene,
